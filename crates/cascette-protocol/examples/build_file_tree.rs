@@ -7,11 +7,11 @@
 //!   2. Parses the encoding file (BLTE-compressed, data namespace).
 //!   3. Resolves EKeys for all manifests referenced by the build config:
 //!      - encoding  (EKey is in build config directly)
-//!      - root      (EKey looked up via encoding table, CKey is in build config)
-//!      - install   (EKey is in build config directly)
-//!      - download  (EKey is in build config directly)
-//!      - size      (EKey is in build config directly, optional)
-//!      - patch     (EKey is in build config directly, optional, patch namespace)
+//!      - root      (CKey is in build config; EKey looked up via encoding table)
+//!      - install, download, size, patch
+//!        (either an inline EKey in the build config -- modern builds -- or a
+//!        content key resolved via the encoding table -- older builds)
+//!      Each manifest's EKey is then tracked under its CDN namespace.
 //!   4. Reads every data archive index to enumerate the full EKey inventory.
 //!   5. Identifies loose files: EKeys in the encoding file but not in any
 //!      archive index. These are individual files on the CDN that the
@@ -410,6 +410,36 @@ async fn fetch_product_config(
         .map(|b| b.to_vec())
         .map_err(|e| format!("product config read failed: {e}"))
 }
+
+/// Resolve a manifest's EKey from a build-config manifest reference.
+///
+/// Build configs vary by era:
+///
+/// - Modern builds list the content key and an inline encoding key
+///   (`install = <ckey> <ekey>`). The inline EKey is authoritative.
+/// - Older builds (e.g. the 6.0.2.19033-era) list only a content key.
+///   The EKey must then be resolved through the encoding table, exactly
+///   like the root file. `build_file_tree` used to assume install/download
+///   always carry an inline EKey, so it silently omitted them for old
+///   builds. That is what this resolver fixes.
+fn resolve_manifest_ekey(
+    content_key: &str,
+    inline_ekey: Option<&str>,
+    encoding: Option<&EncodingFile>,
+) -> Option<String> {
+    if let Some(ek) = inline_ekey {
+        return Some(ek.to_string());
+    }
+    let ck = hex::decode(content_key).ok()?;
+    if ck.len() != 16 {
+        return None;
+    }
+    let ckey = ContentKey::from_bytes(ck.try_into().ok()?);
+    encoding?
+        .find_encoding(&ckey)
+        .map(|ek| hex::encode(ek.as_bytes()))
+}
+
 
 // ── Resolved parameters ────────────────────────────────────────────────────
 
@@ -1063,42 +1093,65 @@ async fn main() {
     }
 
     // Install manifests
-    for (i, info) in install_entries.iter().enumerate() {
-        if let Some(ref ekey) = info.encoding_key {
-            let label = if install_entries.len() == 1 {
-                "install".to_string()
-            } else {
-                format!("install[{i}]")
-            };
-            let exists = source.exists("data", ekey).await;
-            data_files.insert(ekey.clone(), exists);
-            data_labels.insert(ekey.clone(), label);
-            println!("  Install[{i}] EKey: {ekey}");
-        }
+    // Install/download/size may carry an inline encoding key (modern
+    // builds) or list only a content key (older builds). Resolve the
+    // EKey for each, preferring the inline EKey but falling back to the
+    // encoding table lookup when only a content key is present.
+    let install_manifest_keys: Vec<(String, String)> = install_entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, info)| {
+            resolve_manifest_ekey(&info.content_key, info.encoding_key.as_deref(), encoding_file.as_ref()).map(|ekey| {
+                let label = if install_entries.len() == 1 {
+                    "install".to_string()
+                } else {
+                    format!("install[{i}]")
+                };
+                (label, ekey)
+            })
+        })
+        .collect();
+
+    for (label, ekey) in &install_manifest_keys {
+        let exists = source.exists("data", ekey).await;
+        data_files.insert(ekey.clone(), exists);
+        data_labels.insert(ekey.clone(), label.clone());
+        println!("  {label} EKey: {ekey}");
     }
 
     // Download manifests
-    for (i, info) in download_entries.iter().enumerate() {
-        if let Some(ref ekey) = info.encoding_key {
-            let label = if download_entries.len() == 1 {
-                "download".to_string()
-            } else {
-                format!("download[{i}]")
-            };
-            let exists = source.exists("data", ekey).await;
-            data_files.insert(ekey.clone(), exists);
-            data_labels.insert(ekey.clone(), label);
-            println!("  Download[{i}] EKey: {ekey}");
-        }
+    let download_manifest_keys: Vec<(String, String)> = download_entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, info)| {
+            resolve_manifest_ekey(&info.content_key, info.encoding_key.as_deref(), encoding_file.as_ref()).map(|ekey| {
+                let label = if download_entries.len() == 1 {
+                    "download".to_string()
+                } else {
+                    format!("download[{i}]")
+                };
+                (label, ekey)
+            })
+        })
+        .collect();
+
+    for (label, ekey) in &download_manifest_keys {
+        let exists = source.exists("data", ekey).await;
+        data_files.insert(ekey.clone(), exists);
+        data_labels.insert(ekey.clone(), label.clone());
+        println!("  {label} EKey: {ekey}");
     }
 
     // Size manifest
-    if let Some(ref info) = size_info
-        && let Some(ref ekey) = info.encoding_key
-    {
+    let size_manifest_key: Option<(String, String)> = size_info.as_ref().and_then(|info| {
+        resolve_manifest_ekey(&info.content_key, info.encoding_key.as_deref(), encoding_file.as_ref())
+            .map(|ekey| ("size".to_string(), ekey))
+    });
+
+    if let Some((label, ekey)) = &size_manifest_key {
         let exists = source.exists("data", ekey).await;
         data_files.insert(ekey.clone(), exists);
-        data_labels.insert(ekey.clone(), "size".to_string());
+        data_labels.insert(ekey.clone(), label.clone());
         println!("  Size EKey: {ekey}");
     }
 
@@ -1126,68 +1179,62 @@ async fn main() {
     }
 
     // Install manifests
-    for (i, info) in install_entries.iter().enumerate() {
-        if let Some(ref ekey) = info.encoding_key {
-            if data_files.get(ekey).copied().unwrap_or(false) {
-                match fetch_and_decompress(&source, "data", ekey).await {
-                    Ok(raw) => match InstallManifest::parse(raw.as_slice()) {
-                        Ok(manifest) => {
-                            let stats = manifest.stats();
-                            println!(
-                                "  Install[{i}]: {} files, {} tags, {} bytes",
-                                stats.total_files, stats.total_tags, stats.total_size
-                            );
-                        }
-                        Err(e) => eprintln!("  Install[{i}] parse failed: {e}"),
-                    },
-                    Err(e) => eprintln!("  Install[{i}] fetch/decompress failed: {e}"),
-                }
-            } else {
-                println!("  Install[{i}]: (not present)");
+    for (label, ekey) in &install_manifest_keys {
+        if data_files.get(ekey).copied().unwrap_or(false) {
+            match fetch_and_decompress(&source, "data", ekey).await {
+                Ok(raw) => match InstallManifest::parse(raw.as_slice()) {
+                    Ok(manifest) => {
+                        let stats = manifest.stats();
+                        println!(
+                            "  {label}: {} files, {} tags, {} bytes",
+                            stats.total_files, stats.total_tags, stats.total_size
+                        );
+                    }
+                    Err(e) => eprintln!("  {label} parse failed: {e}"),
+                },
+                Err(e) => eprintln!("  {label} fetch/decompress failed: {e}"),
             }
+        } else {
+            println!("  {label}: (not present)");
         }
     }
 
     // Download manifests
-    for (i, info) in download_entries.iter().enumerate() {
-        if let Some(ref ekey) = info.encoding_key {
-            if data_files.get(ekey).copied().unwrap_or(false) {
-                match fetch_and_decompress(&source, "data", ekey).await {
-                    Ok(raw) => match DownloadManifest::parse(raw.as_slice()) {
-                        Ok(manifest) => {
-                            let stats = manifest.stats();
-                            println!(
-                                "  Download[{i}]: {} entries, {} bytes total",
-                                stats.entry_count, stats.total_size
-                            );
-                        }
-                        Err(e) => eprintln!("  Download[{i}] parse failed: {e}"),
-                    },
-                    Err(e) => eprintln!("  Download[{i}] fetch/decompress failed: {e}"),
-                }
-            } else {
-                println!("  Download[{i}]: (not present)");
+    for (label, ekey) in &download_manifest_keys {
+        if data_files.get(ekey).copied().unwrap_or(false) {
+            match fetch_and_decompress(&source, "data", ekey).await {
+                Ok(raw) => match DownloadManifest::parse(raw.as_slice()) {
+                    Ok(manifest) => {
+                        let stats = manifest.stats();
+                        println!(
+                            "  {label}: {} entries, {} bytes total",
+                            stats.entry_count, stats.total_size
+                        );
+                    }
+                    Err(e) => eprintln!("  {label} parse failed: {e}"),
+                },
+                Err(e) => eprintln!("  {label} fetch/decompress failed: {e}"),
             }
+        } else {
+            println!("  {label}: (not present)");
         }
     }
 
     // Size manifest
-    if let Some(ref info) = size_info
-        && let Some(ref ekey) = info.encoding_key
-    {
+    if let Some((label, ekey)) = &size_manifest_key {
         if data_files.get(ekey).copied().unwrap_or(false) {
             match fetch_and_decompress(&source, "data", ekey).await {
                 Ok(raw) => match SizeManifest::parse(raw.as_slice()) {
                     Ok(manifest) => println!(
-                        "  Size manifest: {} entries, {} bytes total",
+                        "  {label}: {} entries, {} bytes total",
                         manifest.header.num_files, manifest.header.total_size,
                     ),
-                    Err(e) => eprintln!("  Size manifest parse failed: {e}"),
+                    Err(e) => eprintln!("  {label} parse failed: {e}"),
                 },
-                Err(e) => eprintln!("  Size manifest fetch/decompress failed: {e}"),
+                Err(e) => eprintln!("  {label} fetch/decompress failed: {e}"),
             }
         } else {
-            println!("  Size manifest: (not present)");
+            println!("  {label}: (not present)");
         }
     }
 
@@ -1242,16 +1289,13 @@ async fn main() {
     );
     println!("  Index entries: {total_index_entries}");
 
-    // ── Step 7b: Enumerate loose files from the file-index ────────────────
-    // Loose files are listed in the dedicated `file-index` referenced by the
-    // CDN config. Each entry is a standalone file on the CDN at
-    // `data/{ekey[0:2]}/{ekey[2:4]}/{ekey}`. The file-index uses the same
-    // archive-index format as data archives, but with `offset_bytes = 0`
-    // because there is no enclosing archive.
-    //
-    // Note: this is the same approach TACTSharp's verify mode uses. Walking
-    // the encoding file and treating leftovers as "loose" is unreliable
-    // (depends on every archive index parsing successfully) and unnecessary.
+    // ── Step 7b: Enumerate loose files ────────────────────────────────────
+    // Loose files are standalone CDN files at `data/{ekey[0:2]}/{ekey[2:4]}/
+    // {ekey}`, not packed in any archive. On 8.3+ builds they are listed in
+    // the CDN config's `file-index`; older builds (6.0-7.1) have no file-
+    // index, so they are derived from the download manifest (content keys
+    // absent from every data-archive index). Manifests are excluded here
+    // because they are reported separately above.
     let mut loose_ekeys: Vec<String> = Vec::new();
     if !file_indices.is_empty() {
         println!();
@@ -1284,6 +1328,54 @@ async fn main() {
             "  Loose files:   {} (from file-index, excluding manifests)",
             loose_ekeys.len()
         );
+    } else if !download_manifest_keys.is_empty() {
+        // The file-index field only exists on 8.3+ CDN configs. Older builds
+        // (6.0-7.1 era) have no file-index, so enumerate loose files as the
+        // download-manifest content EKeys that appear in NO data archive.
+        // Manifests tracked above (root/install/download/encoding/size) are
+        // excluded since they are reported separately.
+        println!();
+        println!("Step 6b: No file-index; deriving loose files from download manifest ...");
+        let mut archive_ekeys: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        for archive in &archives {
+            let hash = archive.content_key.to_lowercase();
+            if let Ok(raw) = source.fetch_index("data", &hash).await
+                && let Ok(idx) = ArchiveIndex::parse(std::io::Cursor::new(raw))
+            {
+                for entry in &idx.entries {
+                    archive_ekeys.insert(hex::encode(&entry.encoding_key));
+                }
+            }
+        }
+        eprintln!(
+            "  {} EKeys across {} data archive indices",
+            archive_ekeys.len(),
+            archives.len()
+        );
+        let (_, download_ekey) = &download_manifest_keys[0];
+        match fetch_and_decompress(&source, "data", download_ekey).await {
+            Ok(raw) => match DownloadManifest::parse(raw.as_slice()) {
+                Ok(manifest) => {
+                    for entry in manifest.entries.iter() {
+                        let ekey_hex = hex::encode(entry.encoding_key.as_bytes());
+                        if !archive_ekeys.contains(&ekey_hex)
+                            && !data_labels.contains_key(&ekey_hex)
+                        {
+                            loose_ekeys.push(ekey_hex);
+                        }
+                    }
+                    loose_ekeys.sort();
+                    loose_ekeys.dedup();
+                }
+                Err(e) => eprintln!("  WARN: download manifest parse failed: {e}"),
+            },
+            Err(e) => eprintln!("  WARN: download manifest fetch failed: {e}"),
+        }
+        println!(
+            "  Loose files:   {} (download-manifest keys not in archives, excluding manifests)",
+            loose_ekeys.len()
+        );
     }
 
     // ── Step 8: Walk patch archives ────────────────────────────────────────
@@ -1293,12 +1385,14 @@ async fn main() {
     let mut patch_index_files: BTreeMap<String, bool> = BTreeMap::new();
 
     // Patch manifest (from build config): lives in patch namespace, not data.
-    if let Some(ref info) = patch_info
-        && let Some(ref ekey) = info.encoding_key
-    {
+    if let Some(ref info) = patch_info {
+        // The PA manifest's build-config reference is its own fetch key:
+        // an inline EKey if present, else the bare content key (it is not
+        // de-duplicated through the encoding table).
+        let ekey = info.encoding_key.as_deref().unwrap_or(&info.content_key);
         let exists = source.exists("patch", ekey).await;
-        patch_files.insert(ekey.clone(), exists);
-        patch_labels.insert(ekey.clone(), "patch-manifest".to_string());
+        patch_files.insert(ekey.to_string(), exists);
+        patch_labels.insert(ekey.to_string(), "patch-manifest".to_string());
         println!();
         println!("Step 7: Tracking patch manifest ...");
         println!("  Patch manifest EKey: {ekey}");
@@ -1711,6 +1805,31 @@ async fn verify_sizes_report(
     // stat()'ing all of them on an external drive is too slow.
     // File-index entries (~22K) are the actual loose files on disk.
     let download_entries = build_config.download();
+    // 6.0-7.1-era build configs list the download/size manifests by content
+    // key only; resolve them through the encoding table. Fetch the encoding
+    // file lazily (only when an inline EKey is absent) so modern builds pay
+    // no extra I/O.
+    let needs_encoding = download_entries
+        .first()
+        .map_or(false, |d| d.encoding_key.is_none())
+        || build_config
+            .size()
+            .is_some_and(|s| s.encoding_key.is_none());
+    let encoding_file: Option<EncodingFile> = if needs_encoding {
+        if let Some(enc) = build_config.encoding() {
+            let ekey = enc.encoding_key.as_ref().unwrap_or(&enc.content_key).clone();
+            match source.fetch("data", &ekey).await {
+                Ok(raw) => EncodingFile::parse_blte(raw.as_slice())
+                    .or_else(|_| EncodingFile::parse(raw.as_slice()))
+                    .ok(),
+                Err(_) => None,
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     // Build a HashMap of EKey hex -> expected compressed size from the
     // download manifest for quick lookup.
@@ -1718,9 +1837,13 @@ async fn verify_sizes_report(
         std::collections::HashMap::new();
     if !download_entries.is_empty() {
         let first = &download_entries[0];
-        if let Some(ref ekey) = first.encoding_key {
+        if let Some(ekey) = resolve_manifest_ekey(
+            &first.content_key,
+            first.encoding_key.as_deref(),
+            encoding_file.as_ref(),
+        ) {
             eprintln!("Reading download manifest ...");
-            match fetch_and_decompress(source, "data", ekey).await {
+            match fetch_and_decompress(source, "data", &ekey).await {
                 Ok(raw) => match DownloadManifest::parse(raw.as_slice()) {
                     Ok(manifest) => {
                         eprintln!("  {} entries in download manifest", manifest.entries.len());
@@ -1780,11 +1903,15 @@ async fn verify_sizes_report(
     }
 
     // ── Check size manifest entries (esize) ──────────────────────────────
-    if let Some(ref info) = build_config.size()
-        && let Some(ref ekey) = info.encoding_key
+    if let Some(info) = build_config.size()
+        && let Some(ekey) = resolve_manifest_ekey(
+            &info.content_key,
+            info.encoding_key.as_deref(),
+            encoding_file.as_ref(),
+        )
     {
         eprintln!("Reading size manifest ...");
-        match fetch_and_decompress(source, "data", ekey).await {
+        match fetch_and_decompress(source, "data", &ekey).await {
             Ok(raw) => match SizeManifest::parse(raw.as_slice()) {
                 Ok(manifest) => {
                     eprintln!(
@@ -1989,6 +2116,22 @@ async fn print_paths(
         }
     };
 
+    // Manifests are referenced either by an inline encoding key (modern
+    // build configs) or by a content key that must be resolved through the
+    // encoding table (older builds; root is always content-key-only). So the
+    // encoding file is fetched/parsed unconditionally -- the root file alone
+    // always needs it.
+    let encoding_file: Option<EncodingFile> = if let Some(enc) = build_config.encoding() {
+        let ekey = enc.encoding_key.as_ref().unwrap_or(&enc.content_key).clone();
+        match source.fetch("data", &ekey).await {
+            Ok(raw) => EncodingFile::parse_blte(raw.as_slice())
+                .or_else(|_| EncodingFile::parse(raw.as_slice()))
+                .ok(),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
     // Optional config files referenced by build config
     for field in ["patch-config", "keyring"] {
         if let Some(vals) = build_config.get(field)
@@ -2010,33 +2153,49 @@ async fn print_paths(
         printed_data_ekeys.insert(ekey.to_lowercase());
     }
 
-    // Install, download, size (data namespace) — EKeys directly in build config
+    // Root file (data namespace): always content-key-only in the build
+    // config; resolve its EKey through the encoding table.
+    if let Some(root_ckey) = build_config.root()
+        && let Some(ekey) = resolve_manifest_ekey(root_ckey, None, encoding_file.as_ref())
+    {
+        println!("{}", source.display_path("data", &ekey));
+        printed_data_ekeys.insert(ekey.to_lowercase());
+    }
+    // Install, download, size (data namespace). Resolve each manifest's
+    // EKey (inline in modern build configs; via encoding table in older ones).
+    let mut data_manifest_keys: Vec<String> = Vec::new();
     for info in build_config.install() {
-        if let Some(ref ekey) = info.encoding_key {
-            println!("{}", source.display_path("data", ekey));
-            printed_data_ekeys.insert(ekey.to_lowercase());
+        if let Some(ekey) = resolve_manifest_ekey(
+            &info.content_key, info.encoding_key.as_deref(), encoding_file.as_ref(),
+        ) {
+            data_manifest_keys.push(ekey);
         }
     }
     for info in build_config.download() {
-        if let Some(ref ekey) = info.encoding_key {
-            println!("{}", source.display_path("data", ekey));
-            printed_data_ekeys.insert(ekey.to_lowercase());
+        if let Some(ekey) = resolve_manifest_ekey(
+            &info.content_key, info.encoding_key.as_deref(), encoding_file.as_ref(),
+        ) {
+            data_manifest_keys.push(ekey);
         }
     }
-    if let Some(ref info) = build_config.size()
-        && let Some(ref ekey) = info.encoding_key
+    if let Some(info) = build_config.size()
+        && let Some(ekey) = resolve_manifest_ekey(
+            &info.content_key, info.encoding_key.as_deref(), encoding_file.as_ref(),
+        )
     {
+        data_manifest_keys.push(ekey);
+    }
+    for ekey in &data_manifest_keys {
         println!("{}", source.display_path("data", ekey));
         printed_data_ekeys.insert(ekey.to_lowercase());
     }
 
-    // Patch manifest (patch namespace)
-    if let Some(ref info) = build_config.patch()
-        && let Some(ref ekey) = info.encoding_key
-    {
+    // Patch manifest (patch namespace): its build-config reference is its
+    // own fetch key (inline EKey if present, else the bare content key).
+    if let Some(info) = build_config.patch() {
+        let ekey = info.encoding_key.as_deref().unwrap_or(&info.content_key);
         println!("{}", source.display_path("patch", ekey));
     }
-
     // CDN config: needed to enumerate archives and patch archives.
     let cdn_config_data = match source.fetch("config", cdn_config_hash).await {
         Ok(d) => d,
@@ -2133,6 +2292,47 @@ async fn print_paths(
                 },
                 Err(e) => {
                     eprintln!("# WARNING: failed to fetch file-index {hash}: {e}");
+                }
+            }
+        }
+    } else {
+        // No data file-index (6.0-7.1 era). Derive loose data files as
+        // download-manifest content keys absent from every data archive.
+        eprintln!("# No data file-index; deriving loose files from download manifest ...");
+        let mut archive_keys: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        for archive in cdn_config.archives() {
+            let hash = archive.content_key.to_lowercase();
+            if let Ok(raw) = source.fetch_index("data", &hash).await
+                && let Ok(idx) = ArchiveIndex::parse(std::io::Cursor::new(raw))
+            {
+                for entry in &idx.entries {
+                    archive_keys.insert(hex::encode(&entry.encoding_key));
+                }
+            }
+        }
+        let dl = build_config.download();
+        if let Some(info) = dl.first()
+            && let Some(ekey) = resolve_manifest_ekey(
+                &info.content_key,
+                info.encoding_key.as_deref(),
+                encoding_file.as_ref(),
+            )
+        {
+            if let Ok(raw) = fetch_and_decompress(source, "data", &ekey).await {
+                if let Ok(manifest) = DownloadManifest::parse(raw.as_slice()) {
+                    let mut n = 0usize;
+                    for entry in manifest.entries.iter() {
+                        let ekey_hex = hex::encode(entry.encoding_key.as_bytes());
+                        if !archive_keys.contains(&ekey_hex)
+                            && !printed_data_ekeys.contains(&ekey_hex)
+                        {
+                            println!("{}", source.display_path("data", &ekey_hex));
+                            printed_data_ekeys.insert(ekey_hex);
+                            n += 1;
+                        }
+                    }
+                    eprintln!("# {n} loose data files derived from download manifest");
                 }
             }
         }
