@@ -706,11 +706,11 @@ run_build "$OUTDIR/wow_12.1.0.69382_b0264e6e.txt" "$BFT" wow b0264e6e2f2ec76e5bb
 run_build "$OUTDIR/wow_12.1.0.69404_cfacf840.txt" "$BFT" wow cfacf8406f26370199753c06462477ff bcb4e3ada71eeca015d6d77532b266f4 "$CDN_URL" "$CDN_PATH" --product-config 53020d32e1a25648c8e1eafd5771935f --paths
 # wow 12.1.0.69465 bc=f603957530b9ffb32f28f7151dc2eb60 cc=7baad70b11959149f23e2a1f8fba1d9e pc=53020d32e1a25648c8e1eafd5771935f
 run_build "$OUTDIR/wow_12.1.0.69465_f6039575.txt" "$BFT" wow f603957530b9ffb32f28f7151dc2eb60 7baad70b11959149f23e2a1f8fba1d9e "$CDN_URL" "$CDN_PATH" --product-config 53020d32e1a25648c8e1eafd5771935f --paths
-# wow 12.1.0.69497 bc=f5e9c4b067c202305fdb932fc0fb2182 cc=398d82cf8744c49f5cdd1a06dc7f032c pc=53020d32e1a25648c8e1eafd5771935f
-run_build "$OUTDIR/wow_12.1.0.69497_f5e9c4b0.txt" "$BFT" wow f5e9c4b067c202305fdb932fc0fb2182 398d82cf8744c49f5cdd1a06dc7f032c "$CDN_URL" "$CDN_PATH" --product-config 53020d32e1a25648c8e1eafd5771935f --paths
+# wow 12.1.0.69497 bc=f5e9c4b067c202305fdb932fc0fb2182 cc=e1e3bdf5fe4641505c1c543dab40b458 pc=53020d32e1a25648c8e1eafd5771935f
+run_build "$OUTDIR/wow_12.1.0.69497_f5e9c4b0.txt" "$BFT" wow f5e9c4b067c202305fdb932fc0fb2182 e1e3bdf5fe4641505c1c543dab40b458 "$CDN_URL" "$CDN_PATH" --product-config 53020d32e1a25648c8e1eafd5771935f --paths
 
-# wow 12.1.0.69587 bc=3aa83893a3ce9b722a5f51328ad9a552 cc=3aa83893a3ce9b722a5f51328ad9a552 pc=53020d32e1a25648c8e1eafd5771935f
-run_build "$OUTDIR/wow_12.1.0.69587_3aa83893.txt" "$BFT" wow 3aa83893a3ce9b722a5f51328ad9a552 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config 53020d32e1a25648c8e1eafd5771935f --paths
+# wow 12.1.0.69587 bc=c9fa1a64b0170829cc5c5c98c71025c3 cc=3aa83893a3ce9b722a5f51328ad9a552 pc=53020d32e1a25648c8e1eafd5771935f
+run_build "$OUTDIR/wow_12.1.0.69587_3aa83893.txt" "$BFT" wow c9fa1a64b0170829cc5c5c98c71025c3 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config 53020d32e1a25648c8e1eafd5771935f --paths
 
 # wow 10.0.0.46181 bc=8cc219f402853e62a659185cf57de96a cc=4668c189ee585b7ac16ae35bb90a781b
 run_build "$OUTDIR/wow_10.0.0.46181_4668c189.txt" "$BFT" wow 8cc219f402853e62a659185cf57de96a 4668c189ee585b7ac16ae35bb90a781b "$CDN_URL" "$CDN_PATH" --paths
@@ -1329,8 +1329,8 @@ run_build "$OUTDIR/wow_anniversary_2.5.6.68775_48733c01.txt" "$BFT" wow_annivers
 run_build "$OUTDIR/wow_anniversary_2.5.6.68941_a28e58bc.txt" "$BFT" wow_anniversary a28e58bce063f7ce3051a07a3588bcf1 d7bdbe77b648d19d4a4449c3d2fe7df8 "$CDN_URL" "$CDN_PATH" --product-config 92cbb948f8b043dc019e4447149478d5 --paths
 # wow_anniversary 2.5.6.69110 bc=c5ade9dade89ac36fb4b2d9fd6c09a9a cc=5aaaf19d88aa160e8da5adb03a94b37f pc=92cbb948f8b043dc019e4447149478d5
 run_build "$OUTDIR/wow_anniversary_2.5.6.69110_c5ade9da.txt" "$BFT" wow_anniversary c5ade9dade89ac36fb4b2d9fd6c09a9a 5aaaf19d88aa160e8da5adb03a94b37f "$CDN_URL" "$CDN_PATH" --product-config 92cbb948f8b043dc019e4447149478d5 --paths
-# wow_anniversary 2.5.6.69546 bc=aebdb6473bd703b04c87f601d27566e2 cc=398d82cf8744c49f5cdd1a06dc7f032c pc=92cbb948f8b043dc019e4447149478d5
-run_build "$OUTDIR/wow_anniversary_2.5.6.69546_aebdb647.txt" "$BFT" wow_anniversary aebdb6473bd703b04c87f601d27566e2 398d82cf8744c49f5cdd1a06dc7f032c "$CDN_URL" "$CDN_PATH" --product-config 92cbb948f8b043dc019e4447149478d5 --paths
+# wow_anniversary 2.5.6.69546 bc=aebdb6473bd703b04c87f601d27566e2 cc=3aa83893a3ce9b722a5f51328ad9a552 pc=92cbb948f8b043dc019e4447149478d5
+run_build "$OUTDIR/wow_anniversary_2.5.6.69546_aebdb647.txt" "$BFT" wow_anniversary aebdb6473bd703b04c87f601d27566e2 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config 92cbb948f8b043dc019e4447149478d5 --paths
 
 # wow_classic 1.13.0.28211 bc=bf24b9d67a4a9c7cc0ce59d63df459a8 cc=2b5b60cdbcd07c5f88c23385069ead40
 run_build "$OUTDIR/wow_classic_1.13.0.28211_2b5b60cd.txt" "$BFT" wow_classic bf24b9d67a4a9c7cc0ce59d63df459a8 2b5b60cdbcd07c5f88c23385069ead40 "$CDN_URL" "$CDN_PATH" --paths
@@ -1892,11 +1892,11 @@ run_build "$OUTDIR/wow_classic_5.5.4.69032_4ddc88e6.txt" "$BFT" wow_classic 4ddc
 run_build "$OUTDIR/wow_classic_5.5.4.69078_5bfab3bd.txt" "$BFT" wow_classic 5bfab3bdf11f4cd87e0aa0b2b1992bb5 13ce4301f8cb9fda1cd03d8b32bcf916 "$CDN_URL" "$CDN_PATH" --product-config f337a1b6ece3dacf3ec807287f3c2aa6 --paths
 # wow_classic 5.5.4.69155 bc=8ca6e8ce7d7793c68237e40242347f47 cc=643ba58b5e8503dc0b00917081b1b08d pc=f337a1b6ece3dacf3ec807287f3c2aa6
 run_build "$OUTDIR/wow_classic_5.5.4.69155_8ca6e8ce.txt" "$BFT" wow_classic 8ca6e8ce7d7793c68237e40242347f47 643ba58b5e8503dc0b00917081b1b08d "$CDN_URL" "$CDN_PATH" --product-config f337a1b6ece3dacf3ec807287f3c2aa6 --paths
-# wow_classic 5.5.4.69383 bc=c7284613d625abcda82a74d2f05e5bab cc=398d82cf8744c49f5cdd1a06dc7f032c pc=f337a1b6ece3dacf3ec807287f3c2aa6
-run_build "$OUTDIR/wow_classic_5.5.4.69383_c7284613.txt" "$BFT" wow_classic c7284613d625abcda82a74d2f05e5bab 398d82cf8744c49f5cdd1a06dc7f032c "$CDN_URL" "$CDN_PATH" --product-config f337a1b6ece3dacf3ec807287f3c2aa6 --paths
+# wow_classic 5.5.4.69383 bc=c7284613d625abcda82a74d2f05e5bab cc=80b06ecdd002c5b3ea2429c795e7b923 pc=f337a1b6ece3dacf3ec807287f3c2aa6
+run_build "$OUTDIR/wow_classic_5.5.4.69383_c7284613.txt" "$BFT" wow_classic c7284613d625abcda82a74d2f05e5bab 80b06ecdd002c5b3ea2429c795e7b923 "$CDN_URL" "$CDN_PATH" --product-config f337a1b6ece3dacf3ec807287f3c2aa6 --paths
 
-# wow_classic 5.5.4.69585 bc=3aa83893a3ce9b722a5f51328ad9a552 cc=3aa83893a3ce9b722a5f51328ad9a552 pc=f337a1b6ece3dacf3ec807287f3c2aa6
-run_build "$OUTDIR/wow_classic_5.5.4.69585_3aa83893.txt" "$BFT" wow_classic 3aa83893a3ce9b722a5f51328ad9a552 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config f337a1b6ece3dacf3ec807287f3c2aa6 --paths
+# wow_classic 5.5.4.69585 bc=a918d337491e3ffe961373f1a48df50c cc=3aa83893a3ce9b722a5f51328ad9a552 pc=f337a1b6ece3dacf3ec807287f3c2aa6
+run_build "$OUTDIR/wow_classic_5.5.4.69585_3aa83893.txt" "$BFT" wow_classic a918d337491e3ffe961373f1a48df50c 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config f337a1b6ece3dacf3ec807287f3c2aa6 --paths
 
 # wow_classic_era 1.13.7.38704 bc=30daec22777cbe6ab7a0aa31ce621f1b cc=572649a9eda7c06a42b37858d27fbc0f
 run_build "$OUTDIR/wow_classic_era_1.13.7.38704_572649a9.txt" "$BFT" wow_classic_era 30daec22777cbe6ab7a0aa31ce621f1b 572649a9eda7c06a42b37858d27fbc0f "$CDN_URL" "$CDN_PATH" --paths
@@ -2116,8 +2116,8 @@ run_build "$OUTDIR/wow_classic_era_1.15.9.68808_7f281ee1.txt" "$BFT" wow_classic
 run_build "$OUTDIR/wow_classic_era_1.15.9.68940_f622d60e.txt" "$BFT" wow_classic_era f622d60e2229df3f290a83452599308e d7bdbe77b648d19d4a4449c3d2fe7df8 "$CDN_URL" "$CDN_PATH" --product-config c9934edfc8f217a2e01c47e4deae8454 --paths
 # wow_classic_era 1.15.9.69109 bc=9f9686341092239cfa4812a0ba153dc6 cc=5aaaf19d88aa160e8da5adb03a94b37f pc=c9934edfc8f217a2e01c47e4deae8454
 run_build "$OUTDIR/wow_classic_era_1.15.9.69109_9f968634.txt" "$BFT" wow_classic_era 9f9686341092239cfa4812a0ba153dc6 5aaaf19d88aa160e8da5adb03a94b37f "$CDN_URL" "$CDN_PATH" --product-config c9934edfc8f217a2e01c47e4deae8454 --paths
-# wow_classic_era 1.15.9.69547 bc=55a2b292067e36e7aabd71a6352ffe48 cc=398d82cf8744c49f5cdd1a06dc7f032c pc=c9934edfc8f217a2e01c47e4deae8454
-run_build "$OUTDIR/wow_classic_era_1.15.9.69547_55a2b292.txt" "$BFT" wow_classic_era 55a2b292067e36e7aabd71a6352ffe48 398d82cf8744c49f5cdd1a06dc7f032c "$CDN_URL" "$CDN_PATH" --product-config c9934edfc8f217a2e01c47e4deae8454 --paths
+# wow_classic_era 1.15.9.69547 bc=55a2b292067e36e7aabd71a6352ffe48 cc=3aa83893a3ce9b722a5f51328ad9a552 pc=c9934edfc8f217a2e01c47e4deae8454
+run_build "$OUTDIR/wow_classic_era_1.15.9.69547_55a2b292.txt" "$BFT" wow_classic_era 55a2b292067e36e7aabd71a6352ffe48 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config c9934edfc8f217a2e01c47e4deae8454 --paths
 
 # wow_classic_titan 3.80.0.64393 bc=d8ac1242c2655856ef94a6410a48b70b cc=f00286961a0ac7fcb3832996306b6759 pc=fc88958f7d0da5b528513a0f1f2aa024
 run_build "$OUTDIR/wow_classic_titan_3.80.0.64393_d8ac1242.txt" "$BFT" wow_classic_titan d8ac1242c2655856ef94a6410a48b70b f00286961a0ac7fcb3832996306b6759 "$CDN_URL" "$CDN_PATH" --product-config fc88958f7d0da5b528513a0f1f2aa024 --paths
@@ -2175,8 +2175,8 @@ run_build "$OUTDIR/wow_classic_titan_3.80.2.68943_9bebac28.txt" "$BFT" wow_class
 run_build "$OUTDIR/wow_classic_titan_3.80.2.69077_368995a1.txt" "$BFT" wow_classic_titan 368995a1f9b0709c27dcc80552810ebf 13ce4301f8cb9fda1cd03d8b32bcf916 "$CDN_URL" "$CDN_PATH" --product-config 11a7ea270082c4636d7c2edbcda7ae94 --paths
 # wow_classic_titan 3.80.2.69137 bc=b7ccc184ffe73fafb5e6443778754ffe cc=481a61979f7082e323be3d2ec8bff1f9 pc=11a7ea270082c4636d7c2edbcda7ae94
 run_build "$OUTDIR/wow_classic_titan_3.80.2.69137_b7ccc184.txt" "$BFT" wow_classic_titan b7ccc184ffe73fafb5e6443778754ffe 481a61979f7082e323be3d2ec8bff1f9 "$CDN_URL" "$CDN_PATH" --product-config 11a7ea270082c4636d7c2edbcda7ae94 --paths
-# wow_classic_titan 3.80.2.69496 bc=eb583f143feb7b23ea9ea052c8ea2928 cc=398d82cf8744c49f5cdd1a06dc7f032c pc=11a7ea270082c4636d7c2edbcda7ae94
-run_build "$OUTDIR/wow_classic_titan_3.80.2.69496_eb583f14.txt" "$BFT" wow_classic_titan eb583f143feb7b23ea9ea052c8ea2928 398d82cf8744c49f5cdd1a06dc7f032c "$CDN_URL" "$CDN_PATH" --product-config 11a7ea270082c4636d7c2edbcda7ae94 --paths
+# wow_classic_titan 3.80.2.69496 bc=eb583f143feb7b23ea9ea052c8ea2928 cc=3aa83893a3ce9b722a5f51328ad9a552 pc=11a7ea270082c4636d7c2edbcda7ae94
+run_build "$OUTDIR/wow_classic_titan_3.80.2.69496_eb583f14.txt" "$BFT" wow_classic_titan eb583f143feb7b23ea9ea052c8ea2928 3aa83893a3ce9b722a5f51328ad9a552 "$CDN_URL" "$CDN_PATH" --product-config 11a7ea270082c4636d7c2edbcda7ae94 --paths
 
 echo "Done. $TOTAL builds: ok=$OK failed=$FAIL skipped=$SKIPPED ($(find "$OUTDIR" -maxdepth 1 -type f | wc -l) files in $OUTDIR)" >&2
 if ((FAIL > 0)); then
