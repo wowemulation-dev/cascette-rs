@@ -188,6 +188,7 @@ For the full product list, see [Supported Products](../products.md).
 | `wow_classic_era` | `wow` | Classic Era (shares wow tag) |
 | `wow_classic_titan` | `wow` | Classic Titan CN (shares wow tag) |
 | `wow_anniversary` | `wow` | 20th Anniversary Edition (shares wow tag) |
+| `wowf` | `wow` | Forever (shares wow tag) |
 | `d3` | `d3` | Diablo III |
 | `ow` | `ow` | Overwatch |
 | `hero` | `hero` | Heroes of the Storm |

@@ -378,7 +378,7 @@ mod tests {
         let builder = InstallManifestBuilder::new();
         assert_eq!(builder.file_count(), 0);
         assert_eq!(builder.tag_count(), 0);
-        assert!(builder.tag_names().is_empty());
+        assert_eq!(builder.tag_names().len(), 0);
     }
 
     #[test]

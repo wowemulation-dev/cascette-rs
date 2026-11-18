@@ -21,6 +21,7 @@ const WOW_PRODUCTS: &[(&str, &str)] = &[
     ("wow_classic_era", "Classic Era (pre-TBC)"),
     ("wow_classic_titan", "Classic WotLK China"),
     ("wow_anniversary", "Anniversary (TBC+)"),
+    ("wowf", "Forever"),
 ];
 
 #[tokio::main]

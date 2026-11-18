@@ -971,12 +971,12 @@ mod tests {
 
         resolver.set_archive_group(vec!["some_hash".to_string()], Some(group));
         assert!(resolver.archive_group.is_some());
-        assert!(!resolver.archive_hashes.is_empty());
+        assert_ne!(resolver.archive_hashes.len(), 0);
 
         // Config change should clear archive group and hashes
         resolver.update_config(CdnResolutionConfig::default());
         assert!(resolver.archive_group.is_none());
-        assert!(resolver.archive_hashes.is_empty());
+        assert_eq!(resolver.archive_hashes.len(), 0);
     }
 
     #[test]

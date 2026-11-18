@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn test_update_page_fill_and_overflow() {
         let mut page = UpdatePage::new();
-        assert!(page.is_empty());
+        assert_eq!(page.len(), 0);
         assert!(!page.is_full());
 
         // Fill the page (21 entries)

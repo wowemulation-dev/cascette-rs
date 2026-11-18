@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(encoding_file.header.version, 1);
         assert!(encoding_file.ckey_count() > 0);
         assert!(encoding_file.ekey_count() > 0);
-        assert!(!encoding_file.espec_table.entries.is_empty());
+        assert_ne!(encoding_file.espec_table.entries.len(), 0);
 
         // Test serialization/deserialization
         let serialized = encoding_file.build().expect("Failed to serialize");

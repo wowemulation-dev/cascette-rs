@@ -705,7 +705,7 @@ patch-entry = encoding invalid_format
         assert_eq!(entry.entry_type, "test");
         assert_eq!(entry.content_size, 1234);
         assert_eq!(entry.encoded_size, 5678);
-        assert!(entry.espec.is_empty());
+        assert_eq!(entry.espec, "");
         assert!(!entry.has_patch_records());
         assert_eq!(entry.patch_chain_length(), 0);
     }
@@ -806,7 +806,7 @@ patch-entry = encoding b07b881f4527bda7cf8a1a2f99e8622e 14004322 a1b2c3d4e5f6789
         let config = PatchConfig::parse(config_data.as_bytes()).expect("Failed to parse config");
         let entry = &config.entries()[0];
         assert_eq!(entry.encoded_size, 14_004_322); // defaults to content_size
-        assert!(entry.espec.is_empty());
+        assert_eq!(entry.espec, "");
         assert!(!entry.has_patch_records());
     }
 }

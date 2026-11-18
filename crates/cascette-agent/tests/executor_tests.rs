@@ -68,7 +68,7 @@ async fn test_resolve_product_metadata() {
     assert_eq!(metadata.cdn_path, "tpr/wow");
     assert_eq!(metadata.version_name, "1.15.5.99999");
     assert_eq!(metadata.build_id, "99999");
-    assert!(!metadata.endpoints.is_empty());
+    assert_ne!(metadata.endpoints.len(), 0);
 }
 
 #[tokio::test]
@@ -99,7 +99,7 @@ async fn test_resolve_metadata_with_overrides() {
     .unwrap();
 
     // Overrides are prepended; Ribbit-advertised endpoints follow as fallback.
-    assert!(!metadata.endpoints.is_empty());
+    assert_ne!(metadata.endpoints.len(), 0);
     assert_eq!(metadata.endpoints[0].host, "custom.cdn.example.com");
     assert_eq!(metadata.cdn_path, "custom/path");
 }

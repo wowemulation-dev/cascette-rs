@@ -798,7 +798,7 @@ mod tests {
         // Need at least 2 sources to merge
         let segments = vec![SegmentInfo::new(0, SegmentHeader::default())];
         let plan = plan_archive_merge(&segments, 0.5, 1024 * 1024);
-        assert!(plan.is_empty());
+        assert_eq!(plan.moves.len(), 0);
     }
 
     #[test]

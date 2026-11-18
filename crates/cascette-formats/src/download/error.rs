@@ -244,7 +244,7 @@ mod tests {
 
         for error in errors {
             let message = error.to_string();
-            assert!(!message.is_empty());
+            assert_ne!(message, "");
             assert!(!message.starts_with("Error"));
         }
     }

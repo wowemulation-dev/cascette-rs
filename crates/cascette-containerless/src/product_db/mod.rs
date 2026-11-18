@@ -290,10 +290,10 @@ mod tests {
     fn test_empty_database_roundtrip() {
         let db = Database::default();
         let data = db.encode_to_vec();
-        assert!(data.is_empty());
+        assert_eq!(data.len(), 0);
 
         let decoded = Database::decode(data.as_slice()).unwrap();
-        assert!(decoded.product_install.is_empty());
+        assert_eq!(decoded.product_install.len(), 0);
     }
 
     #[test]

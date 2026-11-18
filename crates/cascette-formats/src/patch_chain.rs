@@ -249,7 +249,7 @@ mod tests {
     fn test_same_start_end() {
         let edges = vec![edge(1, 2)];
         let chain = PatchChain::build(&edges, make_key(1), make_key(1)).unwrap();
-        assert!(chain.is_empty());
+        assert_eq!(chain.len(), 0);
     }
 
     #[test]

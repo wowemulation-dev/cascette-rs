@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn test_key_store_hardcoded() {
         let store = TactKeyStore::new();
-        assert!(!store.is_empty());
+        assert_ne!(store.len(), 0);
 
         // Check a known key
         let key = store.get(0xFA50_5078_126A_CB3E);

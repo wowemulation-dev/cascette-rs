@@ -173,7 +173,7 @@ mod tests {
 
         RepairMarker::write_psv(&path, &[]).await.unwrap();
         let marker = RepairMarker::read_psv(&path).await.unwrap();
-        assert!(marker.keys.is_empty());
+        assert_eq!(marker.keys.len(), 0);
     }
 
     #[tokio::test]

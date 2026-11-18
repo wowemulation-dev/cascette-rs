@@ -837,7 +837,7 @@ mod tests {
     #[test]
     fn test_build_partial_priority_empty() {
         let config = BuildConfig::new();
-        assert!(config.build_partial_priority().is_empty());
+        assert_eq!(config.build_partial_priority(), Vec::new());
     }
 
     #[test]

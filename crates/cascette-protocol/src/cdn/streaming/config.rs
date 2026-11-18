@@ -769,7 +769,7 @@ mod tests {
     #[test]
     fn test_cdn_config_default() {
         let config = CdnConfig::default();
-        assert!(!config.servers.is_empty());
+        assert_ne!(config.servers.len(), 0);
         assert!(config.prefer_https);
         assert!(!config.enable_rotation);
         assert_eq!(config.max_failover_attempts, 3);

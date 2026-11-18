@@ -18,12 +18,11 @@ members = [
 
 [workspace.package]
 version = "0.2.0"
-authors = ["Daniel S. Reichenbach <daniel@kogito.network>"]
+authors = ["Daniel S. Reichenbach <danielsreichenbach@tuta.com>"]
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.98"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/wowemulation-dev/cascette-rs"
-homepage = "https://github.com/wowemulation-dev/cascette-rs"
 
 [workspace.dependencies]
 # Error handling
@@ -81,16 +80,6 @@ rustls = { version = "0.23", default-features = false, features = [
   "tls12",
 ] }
 url = "2.5"
-
-# Add hyper-rustls with ring feature to ensure ring is used instead of aws-lc-rs
-hyper-rustls = { version = "0.27", default-features = false, features = [
-  "ring",
-  "http1",
-  "http2",
-  "tls12",
-  "logging",
-] }
-
 # Async runtime
 tokio = { version = "1.50", features = ["full"] }
 async-trait = "0.1"
@@ -102,7 +91,6 @@ serde_json = "1.0"
 
 # Protobuf
 prost = "0.14"
-prost-types = "0.14"
 
 # Cryptography
 sha2 = "0.10"

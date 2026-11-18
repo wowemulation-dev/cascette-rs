@@ -6,7 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Ribbit server implementation supporting TCP v1/v2 and HTTP/HTTPS protocols"
 readme = "README.md"
 keywords = ["casc", "ribbit", "tact", "ngdp", "server"]

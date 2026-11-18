@@ -393,7 +393,7 @@ mod tests {
             .await
             .expect("Test operation should succeed");
 
-        assert!(!chunks.is_empty());
+        assert_ne!(chunks.len(), 0);
         let reconstructed = processor.reconstruct_content(&chunks);
         assert_eq!(reconstructed.as_ref(), test_data);
     }

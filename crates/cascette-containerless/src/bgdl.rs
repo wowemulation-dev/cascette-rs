@@ -598,7 +598,7 @@ mod tests {
         assert!(config.speed_limit.is_none());
         assert!(config.use_default_limit);
         assert!(config.active_key.is_none());
-        assert!(config.completed_keys.is_empty());
+        assert_eq!(config.completed_keys.len(), 0);
     }
 
     #[test]
@@ -669,7 +669,7 @@ mod tests {
 
         mgr.reset();
         assert!(mgr.progress().is_none());
-        assert!(mgr.failed_files().is_empty());
+        assert_eq!(mgr.failed_files().len(), 0);
     }
 
     #[test]

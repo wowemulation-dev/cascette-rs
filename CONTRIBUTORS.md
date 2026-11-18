@@ -173,7 +173,7 @@ environment.
 - Open an issue for questions or discussions
 
 - For security concerns, please email
-[daniel@kogito.network](mailto:daniel@kogito.network)
+[danielsreichenbach@tuta.com](mailto:danielsreichenbach@tuta.com)
 
 ---
 

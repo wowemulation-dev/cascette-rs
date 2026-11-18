@@ -694,7 +694,7 @@ mod tests {
         };
 
         // Should not panic or fail validation
-        assert!(!config.predefined_keys.is_empty());
+        assert_ne!(config.predefined_keys.len(), 0);
         assert_eq!(config.predefined_keys[0].len(), 30000);
     }
 

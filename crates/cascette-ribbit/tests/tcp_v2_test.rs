@@ -132,7 +132,7 @@ async fn test_tcp_v2_versions_command() {
     let response = send_tcp_v2_command(addr, "v2/products/wow/versions").await;
 
     // Verify BPSV format
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     let lines: Vec<&str> = response.lines().collect();
 
@@ -182,7 +182,7 @@ async fn test_tcp_v2_cdns_command() {
 
     let response = send_tcp_v2_command(addr, "v2/products/wow/cdns").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     let lines: Vec<&str> = response.lines().collect();
 
@@ -210,7 +210,7 @@ async fn test_tcp_v2_bgdl_command() {
 
     let response = send_tcp_v2_command(addr, "v2/products/wow/bgdl").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     // BGDL should have same format as versions
     assert!(response.contains("Region!STRING:0"));
@@ -230,7 +230,7 @@ async fn test_tcp_v2_summary_command() {
 
     let response = send_tcp_v2_command(addr, "v2/products/summary").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     let lines: Vec<&str> = response.lines().collect();
 
@@ -304,7 +304,7 @@ async fn test_tcp_v2_connection_closes_after_response() {
         .await
         .expect("Failed to read response");
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     // Connection should be closed now - try to send another command
     let result = stream.write_all(b"v2/products/wow/cdns\n").await;

@@ -15,7 +15,7 @@
 #   MISSING_LOG  Log file for failed downloads (default: tools/missing.log)
 #   DOWNLOADED_LOG  Log file for successfully downloaded files (default: tools/downloaded.log)
 #   SKIPPED_LOG  Log file for files already present (default: tools/skipped.log)
-#   PRODUCTS  Space-separated product codes to mirror (default: all five wow* codes)
+#   PRODUCTS  Space-separated product codes to mirror (default: all six wow* codes)
 #
 # HTTPS is used (not rsync/SSH) so the script works against any publicly
 # reachable CDN URL and can be shared. Downloads go to .part files and are
@@ -31,11 +31,11 @@ MISSING_LOG="${MISSING_LOG:-$(dirname "$0")/missing.log}"
 DOWNLOADED_LOG="${DOWNLOADED_LOG:-$(dirname "$0")/downloaded.log}"
 SKIPPED_LOG="${SKIPPED_LOG:-$(dirname "$0")/skipped.log}"
 
-PRODUCTS="${PRODUCTS:-wow wow_anniversary wow_classic wow_classic_era wow_classic_titan}"
+PRODUCTS="${PRODUCTS:-wow wow_anniversary wow_classic wow_classic_era wow_classic_titan wowf}"
 
 # Known product tokens, longest first so a path list is attributed to its most
 # specific product (wow_classic_era is not misread as wow_classic or wow).
-ALL_PRODUCTS=(wow_classic_titan wow_classic_era wow_anniversary wow_classic wow)
+ALL_PRODUCTS=(wow_classic_titan wow_classic_era wow_anniversary wow_classic wowf wow)
 
 product_of() {
 	local f="$1" p

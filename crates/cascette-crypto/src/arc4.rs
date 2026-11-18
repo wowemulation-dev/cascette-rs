@@ -81,11 +81,10 @@ impl Arc4Cipher {
         };
 
         // Initialize S-box with identity permutation
-        #[allow(clippy::cast_possible_truncation)] // i is 0..256, cast is safe
-        for i in 0..256 {
-            cipher.s[i] = i as u8;
+        // Initialize S-box with identity permutation
+        for (i, slot) in cipher.s.iter_mut().enumerate() {
+            *slot = i as u8;
         }
-
         // Key-scheduling algorithm (KSA)
         let mut j = 0u8;
         for i in 0..256 {
@@ -239,7 +238,7 @@ mod tests {
         let mut cipher = Arc4Cipher::new(key).expect("ARC4 cipher creation should succeed in test");
 
         let result = cipher.encrypt(b"");
-        assert!(result.is_empty());
+        assert_eq!(result.len(), 0);
     }
 
     #[test]

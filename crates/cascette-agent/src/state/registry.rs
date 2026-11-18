@@ -510,7 +510,7 @@ mod tests {
     async fn test_list_empty() {
         let registry = test_registry().await;
         let products = registry.list().await.unwrap();
-        assert!(products.is_empty());
+        assert_eq!(products.len(), 0);
     }
 
     #[tokio::test]

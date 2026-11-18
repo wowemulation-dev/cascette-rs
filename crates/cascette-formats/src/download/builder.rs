@@ -1426,6 +1426,6 @@ mod tests {
             .add_tag("Windows".to_string(), TagType::Platform);
 
         let tags = builder2.get_tags_for_file(0);
-        assert!(tags.is_empty());
+        assert_eq!(tags.len(), 0);
     }
 }

@@ -306,7 +306,7 @@ mod tests {
 
         // Empty value
         let val = BpsvValue::parse("", BpsvType::String(0)).expect("Test operation should succeed");
-        assert!(val.is_empty());
+        assert!(matches!(val, BpsvValue::Empty));
     }
 
     #[test]

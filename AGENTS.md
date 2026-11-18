@@ -20,7 +20,7 @@ Distribution Pipeline) and CASC (Content Addressable Storage Container)
 systems. It provides binary format parsers/builders, cryptographic operations,
 caching, protocol clients, and a Ribbit server.
 
-- **Rust Version**: 1.92.0 (MSRV)
+- **Rust Version**: 1.98 (MSRV)
 - **Edition**: 2024
 - **License**: MIT OR Apache-2.0
 - **Version**: 0.2.0
@@ -76,6 +76,7 @@ share CDN path `tpr/wow`.
 | `wow_classic_era` | Classic Era (stays on original WoW, pre-Burning Crusade) |
 | `wow_classic_titan` | Classic WotLK for China (all content tuned for level 80) |
 | `wow_anniversary` | Progresses through all Classic releases at a faster pace |
+| `wowf` | World of Warcraft: Forever |
 
 **Battle.net**:
 
@@ -699,7 +700,7 @@ cache without a running HTTP server.
 |------|---------|
 | `Cargo.toml` | Workspace config, dependencies, lints |
 | `Cargo.lock` | Dependency lock file |
-| `rust-toolchain.toml` | Rust 1.92.0, components: rustfmt, clippy, rust-src, rust-analyzer |
+| `rust-toolchain.toml` | Rust 1.98, components: rustfmt, clippy, rust-src, rust-analyzer |
 | `.cargo/config.toml` | Cargo aliases, rustflags `-D warnings`, WASM getrandom backend cfg |
 | `deny.toml` | cargo-deny security/license checks for 6 targets |
 | `.mise.toml` | Tool management (actionlint, cargo-deny, cargo-llvm-cov, cargo-nextest, flamegraph, mado, mdbook, rust) |

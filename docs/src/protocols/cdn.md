@@ -74,7 +74,7 @@ The v2 API provides three primary endpoints:
 
 **CRITICAL**: Always extract the `Path` field from CDN responses. Never assume
 paths based on product names. For example, all WoW products (`wow`,
-`wow_classic`, `wow_classic_era`, `wow_classic_titan`, `wow_anniversary`) use
+`wow_classic`, `wow_classic_era`, `wow_classic_titan`, `wow_anniversary`, `wowf`) use
 `tpr/wow` despite having different product codes. `agent` uses `tpr/bnt001`,
 `bna` uses `tpr/bnt002`, `bts` uses `tpr/bnt004`, and `catalogs` uses
 `tpr/catalogs`. See

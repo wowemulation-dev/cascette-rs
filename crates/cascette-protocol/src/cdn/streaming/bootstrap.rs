@@ -426,8 +426,8 @@ mod tests {
     #[test]
     fn test_empty_bootstrap() {
         let bootstrap = CdnBootstrap::new();
-        assert!(bootstrap.servers.is_empty());
-        assert!(bootstrap.paths.is_empty());
+        assert_eq!(bootstrap.servers.len(), 0);
+        assert_eq!(bootstrap.paths.len(), 0);
         assert!(!bootstrap.is_official);
         assert!(bootstrap.validate().is_err());
     }
@@ -435,8 +435,8 @@ mod tests {
     #[test]
     fn test_fallback_configuration() {
         let bootstrap = CdnBootstrap::fallback_configuration();
-        assert!(!bootstrap.servers.is_empty());
-        assert!(!bootstrap.paths.is_empty());
+        assert_ne!(bootstrap.servers.len(), 0);
+        assert_ne!(bootstrap.paths.len(), 0);
         assert!(!bootstrap.is_official);
         assert!(bootstrap.validate().is_ok());
 

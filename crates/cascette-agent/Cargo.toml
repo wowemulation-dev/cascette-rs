@@ -6,7 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Local HTTP agent service compatible with the Blizzard Agent protocol (port 1120)"
 readme = "README.md"
 keywords = ["casc", "agent", "ngdp", "tact", "server"]

@@ -428,7 +428,7 @@ mod tests {
         let target = make_manifest(&["WoW.exe", "Data/common.db2"]);
 
         let obsolete = detect_obsolete_files(&base, &target, &[]);
-        assert!(obsolete.is_empty());
+        assert_eq!(obsolete.len(), 0);
     }
 
     #[test]
@@ -437,7 +437,7 @@ mod tests {
         let target = make_manifest(&["WoW.exe", "Data/new_file.db2"]);
 
         let obsolete = detect_obsolete_files(&base, &target, &[]);
-        assert!(obsolete.is_empty());
+        assert_eq!(obsolete.len(), 0);
     }
 
     #[test]

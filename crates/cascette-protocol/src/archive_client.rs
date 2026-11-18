@@ -565,7 +565,7 @@ mod tests {
         let client = Arc::new(PooledCdnClient::new("example.com", "test", 10));
         let resolver = CdnArchiveResolver::new(client);
 
-        assert!(resolver.is_empty());
+        assert_eq!(resolver.len(), 0);
         assert_eq!(resolver.len(), 0);
     }
 }

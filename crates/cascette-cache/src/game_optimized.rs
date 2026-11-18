@@ -188,7 +188,7 @@ mod tests {
         analyzer.record_access("content", true, 5000);
 
         let patterns = analyzer.get_access_patterns();
-        assert!(!patterns.is_empty());
+        assert_ne!(patterns.len(), 0);
 
         // Should have content pattern with higher access count
         let content_pattern = patterns

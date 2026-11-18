@@ -346,10 +346,10 @@ mod tests {
     #[test]
     fn test_is_empty() {
         let config = KeyringConfig::new();
-        assert!(config.is_empty());
+        assert_eq!(config.len(), 0);
 
         let mut config2 = KeyringConfig::new();
         config2.add_entry("4eb4869f95f23b53", "c9316739348dcc033aa8112f9a3acf5d");
-        assert!(!config2.is_empty());
+        assert_ne!(config2.len(), 0);
     }
 }

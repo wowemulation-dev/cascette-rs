@@ -143,7 +143,7 @@ mod tests {
         let set = PreservationSet {
             keys: HashSet::new(),
         };
-        assert!(set.is_empty());
+        assert_eq!(set.len(), 0);
         assert_eq!(set.len(), 0);
         assert!(!set.contains(&[0u8; 9]));
         assert_eq!(set.iter().count(), 0);

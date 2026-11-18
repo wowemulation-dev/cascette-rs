@@ -173,7 +173,6 @@ mod tests {
         let doc = BpsvDocument::new(schema);
 
         assert_eq!(doc.row_count(), 0);
-        assert!(doc.is_empty());
         assert_eq!(doc.sequence_number(), None);
         assert_eq!(doc.schema().field_count(), 2);
     }
@@ -188,7 +187,7 @@ mod tests {
 
         doc.add_row(row).expect("Test operation should succeed");
         assert_eq!(doc.row_count(), 1);
-        assert!(!doc.is_empty());
+        assert_ne!(doc.row_count(), 0);
     }
 
     #[test]
@@ -292,7 +291,6 @@ mod tests {
 
         doc.clear();
         assert_eq!(doc.row_count(), 0);
-        assert!(doc.is_empty());
     }
 
     #[test]

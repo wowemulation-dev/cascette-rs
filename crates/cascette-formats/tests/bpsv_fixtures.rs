@@ -289,7 +289,6 @@ fn bpsv_header_only_is_valid() {
     let content = "Region!STRING:0|BuildConfig!HEX:16\n";
     let doc = parse(content).expect("Header-only document should be valid");
     assert_eq!(doc.row_count(), 0);
-    assert!(doc.is_empty());
 }
 
 // --- Schema field type validation ---

@@ -306,7 +306,7 @@ mod tests {
     async fn test_manager_basic_operations() {
         let mut manager = ImportManager::new();
 
-        assert!(manager.list_providers().is_empty());
+        assert_eq!(manager.list_providers().len(), 0);
         assert!(!manager.has_provider("test"));
 
         let provider = MockProvider::new(DataSource::Wago, "test-provider");
@@ -322,12 +322,12 @@ mod tests {
             .get_builds("wow")
             .await
             .expect("get_builds should succeed");
-        assert!(!builds.is_empty());
+        assert_ne!(builds.len(), 0);
 
         manager
             .remove_provider("test")
             .expect("remove_provider should succeed");
-        assert!(manager.list_providers().is_empty());
+        assert_eq!(manager.list_providers().len(), 0);
     }
 
     #[tokio::test]
@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(wago_providers.len(), 1);
 
         let listfile_providers = manager.get_providers_for_source(DataSource::Listfile);
-        assert!(listfile_providers.is_empty());
+        assert_eq!(listfile_providers.len(), 0);
     }
 
     #[test]

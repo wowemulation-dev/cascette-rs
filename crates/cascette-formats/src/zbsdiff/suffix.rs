@@ -269,7 +269,7 @@ mod tests {
         let result = compute_diff(data, data);
 
         // For identical data, diff should be all zeros and no extra
-        assert!(result.extra_data.is_empty());
+        assert_eq!(result.extra_data.len(), 0);
         assert!(result.diff_data.iter().all(|&b| b == 0));
     }
 
@@ -279,7 +279,7 @@ mod tests {
 
         // Everything goes into extra
         assert_eq!(result.extra_data, b"new data");
-        assert!(result.diff_data.is_empty());
+        assert_eq!(result.diff_data.len(), 0);
     }
 
     #[test]
@@ -287,16 +287,16 @@ mod tests {
         let result = compute_diff(b"old data", b"");
 
         // No output at all
-        assert!(result.control.is_empty());
-        assert!(result.diff_data.is_empty());
-        assert!(result.extra_data.is_empty());
+        assert_eq!(result.control.len(), 0);
+        assert_eq!(result.diff_data.len(), 0);
+        assert_eq!(result.extra_data.len(), 0);
     }
 
     #[test]
     fn test_compute_diff_both_empty() {
         let result = compute_diff(b"", b"");
-        assert!(result.control.is_empty());
-        assert!(result.diff_data.is_empty());
-        assert!(result.extra_data.is_empty());
+        assert_eq!(result.control.len(), 0);
+        assert_eq!(result.diff_data.len(), 0);
+        assert_eq!(result.extra_data.len(), 0);
     }
 }

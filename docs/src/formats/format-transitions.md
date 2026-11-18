@@ -124,6 +124,7 @@ Based on verified transitions, parsers must support:
 | wow_classic_titan | v3 only | TSFM | Modern | 2025+ (CN only, WotLK 3.80.x) |
 | wow_anniversary | v3 only | TSFM | Modern | 2025+ (TBC 2.5.x) |
 | wow | v1, v2, v3 | None, TSFM | Legacy → Modern | 2018-2025 |
+| wowf | v1, v2, v3 | None, TSFM | Legacy → Modern | Unknown (retail client) |
 
 **Implementation Recommendation**: Always attempt v3 parsing first with TSFM
 magic detection, then fall back to v1 legacy format. Root v2 is

@@ -412,7 +412,7 @@ async fn test_get_sessions_empty() {
     assert_eq!(resp.status(), StatusCode::OK);
     let json = body_json(resp).await;
     let sessions = json["sessions"].as_array().unwrap();
-    assert!(sessions.is_empty());
+    assert_eq!(sessions.len(), 0);
 }
 
 #[tokio::test]

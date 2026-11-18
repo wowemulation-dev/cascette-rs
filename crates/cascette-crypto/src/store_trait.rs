@@ -459,7 +459,7 @@ mod tests {
 
         assert_eq!(chain.get_key(0xAAAA).unwrap(), None);
         assert_eq!(chain.key_count().unwrap(), 0);
-        assert!(chain.list_key_ids().unwrap().is_empty());
+        assert_eq!(chain.list_key_ids().unwrap(), Vec::new());
     }
 
     #[test]

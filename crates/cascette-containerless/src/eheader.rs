@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(cache.len(), 1);
 
         cache.remove(&[0xBB; 16]);
-        assert!(cache.is_empty());
+        assert_eq!(cache.len(), 0);
     }
 
     #[test]
@@ -129,6 +129,6 @@ mod tests {
         assert_eq!(cache.len(), 2);
 
         cache.clear();
-        assert!(cache.is_empty());
+        assert_eq!(cache.len(), 0);
     }
 }

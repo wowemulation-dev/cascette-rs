@@ -863,7 +863,7 @@ mod tests {
         // so Platform group is skipped entirely
         let files = manifest.get_files_for_tag_query(&["Mac"]);
         // No Platform group tags matched → groups is empty → returns empty
-        assert!(files.is_empty());
+        assert_eq!(files.len(), 0);
     }
 
     #[test]

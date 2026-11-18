@@ -132,12 +132,11 @@ fn lookup_archive<'a>(
     }
 
     // Try truncated key lengths (9 bytes is common for some indices)
-    for truncated_len in [9_usize] {
-        if encoding_key.len() > truncated_len {
-            let truncated = encoding_key[..truncated_len].to_vec();
-            if let Some(loc) = lookup.get(&truncated) {
-                return Some(loc);
-            }
+    let truncated_len = 9_usize;
+    if encoding_key.len() > truncated_len {
+        let truncated = encoding_key[..truncated_len].to_vec();
+        if let Some(loc) = lookup.get(&truncated) {
+            return Some(loc);
         }
     }
 

@@ -102,7 +102,7 @@ mod tests {
             make_entry(SEGMENT_HEADER_SIZE as u32 + 100, 200),
         ];
         let plan = plan_defrag(0, &entries);
-        assert!(plan.moves.is_empty());
+        assert_eq!(plan.moves.len(), 0);
         assert_eq!(plan.bytes_recoverable, 0);
     }
 
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn empty_entries_produces_no_op() {
         let plan = plan_defrag(0, &[]);
-        assert!(plan.moves.is_empty());
+        assert_eq!(plan.moves.len(), 0);
         assert_eq!(plan.bytes_recoverable, 0);
     }
 

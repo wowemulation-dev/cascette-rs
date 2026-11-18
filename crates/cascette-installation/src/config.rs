@@ -163,6 +163,57 @@ impl TagQuery {
         configs.join(":")
     }
 
+    /// Produce the structured tag queries equivalent to [`Self::build_info_tags`].
+    ///
+    /// Each query mirrors one `:`-separated configuration of the Tags
+    /// column: platform, architecture, and locale are required; region,
+    /// country, and content-type tags are optional (`?` in the string
+    /// form). Feed the result to `DownloadManifest::entries_by_tag_queries`,
+    /// which applies the client's required-AND + optional-ANY rule.
+    #[must_use]
+    pub fn tag_queries(&self) -> Vec<Vec<(String, bool)>> {
+        let region_upper = self.region.to_uppercase();
+
+        let mut prefix: Vec<(String, bool)> = vec![
+            (self.platform.clone(), false),
+            (self.architecture.clone(), false),
+            (region_upper, true),
+        ];
+        if let Some(ref acct) = self.account_country {
+            prefix.push((format!("acct-{acct}"), true));
+        }
+        if let Some(ref geo) = self.geo_ip_country {
+            prefix.push((format!("geoip-{geo}"), true));
+        }
+        for tag in &self.extra_tags {
+            prefix.push((tag.clone(), false));
+        }
+
+        let mut configs = Vec::new();
+
+        if self.has_speech {
+            let mut q = prefix.clone();
+            q.push((self.locale.clone(), false));
+            q.push(("speech".to_string(), true));
+            configs.push(q);
+        }
+        if self.has_text {
+            let mut q = prefix.clone();
+            q.push((self.locale.clone(), false));
+            q.push(("text".to_string(), true));
+            configs.push(q);
+        }
+
+        // Fallback: if neither speech nor text, produce a basic query.
+        if configs.is_empty() {
+            let mut q = prefix;
+            q.push((self.locale.clone(), true));
+            configs.push(q);
+        }
+
+        configs
+    }
+
     /// Convert a region code from Ribbit format (lowercase "us", "eu")
     /// to tag format (uppercase "US", "EU").
     #[must_use]

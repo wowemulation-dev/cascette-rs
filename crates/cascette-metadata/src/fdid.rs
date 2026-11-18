@@ -143,7 +143,7 @@ mod tests {
     fn test_len_and_iter() {
         let svc = FileDataIdService::from_map(sample_mappings());
         assert_eq!(svc.len(), 3);
-        assert!(!svc.is_empty());
+        assert_ne!(svc.len(), 0);
 
         assert_eq!(svc.iter().count(), 3);
     }
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn test_empty_service() {
         let svc = FileDataIdService::from_map(HashMap::new());
-        assert!(svc.is_empty());
+        assert_eq!(svc.len(), 0);
         assert_eq!(svc.len(), 0);
     }
 }

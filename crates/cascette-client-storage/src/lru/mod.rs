@@ -504,7 +504,7 @@ mod tests {
     fn test_new_manager() {
         let dir = tempdir().expect("tempdir");
         let lru = LruManager::new(100, dir.path().to_path_buf());
-        assert!(lru.is_empty());
+        assert_eq!(lru.len(), 0);
         assert_eq!(lru.capacity(), 100);
         assert_eq!(lru.generation(), 1);
     }
@@ -620,7 +620,7 @@ mod tests {
         assert_eq!(lru.len(), 2);
 
         lru.reset();
-        assert!(lru.is_empty());
+        assert_eq!(lru.len(), 0);
         assert_eq!(lru.header.mru_head, LRU_SENTINEL);
         assert_eq!(lru.header.lru_tail, LRU_SENTINEL);
     }
@@ -722,7 +722,7 @@ mod tests {
         lru.evict_tail();
         assert!(!lru.contains(&k3));
 
-        assert!(lru.is_empty());
+        assert_eq!(lru.len(), 0);
     }
 
     #[test]
@@ -771,7 +771,7 @@ mod tests {
         let (evicted, freed) = lru.evict_to_target(10000, 100);
         assert_eq!(evicted, 5);
         assert_eq!(freed, 500);
-        assert!(lru.is_empty());
+        assert_eq!(lru.len(), 0);
     }
 
     #[test]

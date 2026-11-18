@@ -246,13 +246,13 @@ mod tests {
     fn merge_threshold_validation() {
         // plan_merge rejects thresholds outside [0.0, 0.4]
         let plans = merger::plan_merge(&[], 0.5);
-        assert!(plans.is_empty());
+        assert_eq!(plans.len(), 0);
 
         let plans = merger::plan_merge(&[], -0.1);
-        assert!(plans.is_empty());
+        assert_eq!(plans.len(), 0);
 
         // Valid thresholds produce empty plans only because input is empty
         let plans = merger::plan_merge(&[], 0.3);
-        assert!(plans.is_empty());
+        assert_eq!(plans.len(), 0);
     }
 }

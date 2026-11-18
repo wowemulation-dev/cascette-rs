@@ -6,7 +6,7 @@
 //!
 //! This provider supports a fixed set of TACT product codes:
 //! `agent`, `bna`, `wow`, `wow_classic`, `wow_classic_era`,
-//! `wow_classic_titan`, `wow_anniversary`.
+//! `wow_classic_titan`, `wow_anniversary`, `wowf`.
 
 use crate::error::{ImportError, ImportResult};
 use crate::providers::{CacheStats, DataSource, ImportProvider, ImportProviderInfo};
@@ -30,6 +30,7 @@ const SUPPORTED_PRODUCTS: &[&str] = &[
     "wow_classic_era",
     "wow_classic_titan",
     "wow_anniversary",
+    "wowf",
 ];
 
 /// Generic BlizzTrack API response envelope.

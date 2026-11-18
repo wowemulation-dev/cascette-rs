@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(entry.new_content_key, [0x02; 16]);
         assert_eq!(entry.patch_encoding_key, [0x03; 16]);
         assert_eq!(entry.compression_info, "{*=z}");
-        assert!(entry.additional_data.is_empty());
+        assert_eq!(entry.additional_data.len(), 0);
     }
 
     #[test]

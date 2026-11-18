@@ -10,6 +10,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- cascette-protocol, cascette-import, cascette-agent: support for the `wowf`
+  (World of Warcraft: Forever) product code. `wowf` maps to the `wow` product
+  tag, the BlizzTrack provider fetches its builds, and process detection uses
+  `Wow.exe` (Windows) / `WoW` (macOS) / `WoW-x86_64` (Linux)
 - cascette-installation: `geolocation` module — derives ISO 3166-1 country codes
   and Blizzard CDN region from the OS timezone via `iana-time-zone` and `isocountry`
   crates. Populates `acct-{alpha3}` and `geoip-{alpha2}` tags in `.build.info`

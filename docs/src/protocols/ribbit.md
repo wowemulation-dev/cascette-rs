@@ -503,6 +503,7 @@ products with CDN paths and configuration details, see
 - `wow_classic_era` - Classic Era (the original World of Warcraft from 2004)
 - `wow_classic_titan` - Classic Titan (CN region only, WotLK 3.80.x with upgraded Classic/TBC content for level 80)
 - `wow_anniversary` - 20th Anniversary Edition (progresses through all Classic releases at a faster pace)
+- `wowf` - World of Warcraft: Forever
 
 ### Battle.net Platform
 

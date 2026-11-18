@@ -164,7 +164,7 @@ impl<'a, S: CdnSource> DataRepairEngine<'a, S> {
 
         // Include patch archives if present — the CDN index set covers both.
         for patch_archive in self.manifests.cdn_config.patch_archives() {
-            archive_keys.push(patch_archive.content_key.clone());
+            archive_keys.push(patch_archive.content_key);
         }
 
         match load_archive_indices(&indices_dir, &archive_keys) {

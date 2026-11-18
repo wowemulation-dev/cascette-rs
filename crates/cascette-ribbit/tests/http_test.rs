@@ -244,7 +244,7 @@ async fn test_http_cdns_endpoint() {
 
     // Verify BPSV format
     let lines: Vec<&str> = body.lines().collect();
-    assert!(!lines.is_empty());
+    assert_ne!(lines.len(), 0);
 
     // First line should be CDN header
     let header = lines[0];
@@ -322,7 +322,7 @@ async fn test_http_v2_summary_endpoint() {
 
     // Verify BPSV header with Flags column
     let lines: Vec<&str> = body.lines().collect();
-    assert!(!lines.is_empty());
+    assert_ne!(lines.len(), 0);
     assert_eq!(lines[0], "Product!STRING:0|Seqn!DEC:4|Flags!STRING:0");
 
     // Seqn line between header and data

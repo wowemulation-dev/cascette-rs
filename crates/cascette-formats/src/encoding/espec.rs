@@ -103,7 +103,7 @@ mod tests {
     fn test_empty_data() {
         let data = b"";
         let table = ESpecTable::parse(data).expect("Should parse");
-        assert!(table.entries.is_empty());
+        assert_eq!(table.entries.len(), 0);
     }
 
     #[test]

@@ -557,7 +557,6 @@ name = "cascette-containerless"
 version = "0.2.0"
 dependencies = [
  "cascette-crypto",
- "cascette-formats",
  "cascette-proto",
  "hex",
  "libc",

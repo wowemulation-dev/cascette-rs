@@ -199,9 +199,8 @@ pub fn fallback_product_tag(product_code: &str) -> Option<&'static str> {
     match product_code {
         "wowt" => Some("wowt"),
         "wowb" => Some("wowb"),
-        "wow" | "wow_classic" | "wow_classic_era" | "wow_classic_titan" | "wow_anniversary" => {
-            Some("wow")
-        }
+        "wow" | "wow_classic" | "wow_classic_era" | "wow_classic_titan" | "wow_anniversary"
+        | "wowf" => Some("wow"),
         "d3" => Some("d3"),
         "ow" => Some("ow"),
         "hero" => Some("hero"),
@@ -315,6 +314,7 @@ mod tests {
         assert_eq!(fallback_product_tag("wow"), Some("wow"));
         assert_eq!(fallback_product_tag("wow_classic"), Some("wow"));
         assert_eq!(fallback_product_tag("wow_classic_era"), Some("wow"));
+        assert_eq!(fallback_product_tag("wowf"), Some("wow"));
         assert_eq!(fallback_product_tag("d3"), Some("d3"));
         assert_eq!(fallback_product_tag("unknown_product"), None);
     }

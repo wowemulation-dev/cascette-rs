@@ -321,11 +321,11 @@ mod tests {
     #[test]
     fn test_override_config_default() {
         let cfg = OverrideConfig::default();
-        assert!(cfg.patch_url_override.is_empty());
-        assert!(cfg.version_service_overrides.is_empty());
-        assert!(cfg.version_server_url_override.is_empty());
-        assert!(cfg.version_server_override.is_empty());
-        assert!(cfg.config_overrides.is_empty());
+        assert_eq!(cfg.patch_url_override.len(), 0);
+        assert_eq!(cfg.version_service_overrides.len(), 0);
+        assert_eq!(cfg.version_server_url_override.len(), 0);
+        assert_eq!(cfg.version_server_override.len(), 0);
+        assert_eq!(cfg.config_overrides.len(), 0);
     }
 
     /// OverrideConfig serialises to the expected JSON shape (GET response fields).
@@ -386,6 +386,6 @@ mod tests {
         assert_eq!(cfg.patch_url_override[0].product, "wow");
         assert_eq!(cfg.version_service_overrides, "override.example.com:1119");
         // Unset fields remain at defaults.
-        assert!(cfg.config_overrides.is_empty());
+        assert_eq!(cfg.config_overrides.len(), 0);
     }
 }

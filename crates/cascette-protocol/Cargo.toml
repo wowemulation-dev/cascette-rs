@@ -6,7 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "NGDP/CASC protocol implementation with Ribbit/TACT service discovery and CDN content delivery"
 readme = "README.md"
 keywords = ["blizzard", "ngdp", "casc", "ribbit", "tact"]
@@ -14,7 +13,7 @@ categories = ["network-programming", "game-development", "parsing"]
 
 [features]
 default = []
-streaming = ["dep:binrw"]
+streaming = ["dep:binrw", "dep:prometheus"]
 
 [dependencies]
 # Workspace dependencies (available on all platforms)
@@ -30,7 +29,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 rand = { workspace = true }
 md5 = { workspace = true }
-prometheus = { workspace = true }
+prometheus = { workspace = true, optional = true }
 dashmap = { workspace = true }
 
 # V1 MIME support

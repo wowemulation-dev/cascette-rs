@@ -576,13 +576,13 @@ mod tests {
     #[test]
     fn test_path_cache_operations() {
         let mut cache = CdnPathCache::new();
-        assert!(cache.is_empty());
+        assert_eq!(cache.len(), 0);
         assert_eq!(cache.len(), 0);
         assert_eq!(cache.valid_len(), 0);
         assert!(!cache.has_valid_entries());
 
         cache.set("wow".to_string(), "tpr/wow".to_string());
-        assert!(!cache.is_empty());
+        assert_ne!(cache.len(), 0);
         assert_eq!(cache.len(), 1);
         assert_eq!(cache.valid_len(), 1);
         assert!(cache.has_valid_entries());
@@ -590,7 +590,7 @@ mod tests {
 
         let removed = cache.remove("wow");
         assert_eq!(removed, Some("tpr/wow".to_string()));
-        assert!(cache.is_empty());
+        assert_eq!(cache.len(), 0);
     }
 
     #[test]
@@ -787,7 +787,7 @@ mod tests {
 
         // Test cache clearing
         builder.cache_mut().clear();
-        assert!(builder.cache().is_empty());
+        assert_eq!(builder.cache().len(), 0);
     }
 
     #[test]

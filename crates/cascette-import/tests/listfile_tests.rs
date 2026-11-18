@@ -244,11 +244,11 @@ fn listfile_provider_empty_cache_dir() {
 #[test]
 fn tactkeys_store_len_and_is_empty() {
     let mut store = TactKeyStore::empty();
-    assert!(store.is_empty());
+    assert_eq!(store.len(), 0);
     assert_eq!(store.len(), 0);
 
     store.load_from_txt(SAMPLE_TACTKEYS_TXT);
-    assert!(!store.is_empty());
+    assert_ne!(store.len(), 0);
     assert_eq!(store.len(), 5);
 }
 

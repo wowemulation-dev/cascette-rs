@@ -193,15 +193,15 @@ mod tests {
     #[test]
     fn empty_segments_no_plan() {
         let plans = plan_merge(&[], 0.3);
-        assert!(plans.is_empty());
+        assert_eq!(plans.len(), 0);
     }
 
     #[test]
     fn threshold_out_of_range_no_plan() {
         let segments = vec![(0, vec![], 1000)];
-        assert!(plan_merge(&segments, -0.1).is_empty());
-        assert!(plan_merge(&segments, 0.5).is_empty());
-        assert!(plan_merge(&segments, 1.0).is_empty());
+        assert_eq!(plan_merge(&segments, -0.1).len(), 0);
+        assert_eq!(plan_merge(&segments, 0.5).len(), 0);
+        assert_eq!(plan_merge(&segments, 1.0).len(), 0);
     }
 
     #[test]
@@ -228,6 +228,6 @@ mod tests {
         let entries = vec![make_entry(0, SEGMENT_HEADER_SIZE as u32, 800, [1; 9])];
         let segments = vec![(0, entries, 1000)]; // 80% utilized
         let plans = plan_merge(&segments, 0.3);
-        assert!(plans.is_empty());
+        assert_eq!(plans.len(), 0);
     }
 }

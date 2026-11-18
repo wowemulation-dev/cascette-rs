@@ -32,6 +32,7 @@ which subfolder the user selects and launches the corresponding executable.
 | `wow_classic_era` | Classic Era | `_classic_era_` | The original World of Warcraft from 2004 |
 | `wow_classic_titan` | Classic Titan | - | CN region only, WotLK 3.80.x with upgraded Classic/TBC content for level 80 |
 | `wow_anniversary` | 20th Anniversary Edition | - | Progresses through all Classic releases at a faster pace |
+| `wowf` | World of Warcraft: Forever | `_forever_` | Uses retail `Wow.exe` client |
 | `wowz` | Internal/Development | - | Not publicly accessible |
 
 ### Battle.net Platform Products
@@ -133,7 +134,7 @@ they share the same launcher binary.
 
 | Product Tag | Product Codes | Family |
 |-------------|--------------|--------|
-| `wow` | `wow`, `wow_classic`, `wow_classic_era`, `wow_classic_titan`, `wow_anniversary` | World of Warcraft |
+| `wow` | `wow`, `wow_classic`, `wow_classic_era`, `wow_classic_titan`, `wow_anniversary`, `wowf` | World of Warcraft |
 | `d3` | `d3` | Diablo III |
 | `ow` | `ow` | Overwatch |
 | `hero` | `hero` | Heroes of the Storm |
@@ -158,6 +159,7 @@ platforms.
 | `wow_classic_era` | `WowClassic.exe`, `WowClassicB.exe` | `WoWClassic` | `WoWClassic-x86_64` |
 | `wow_classic_titan` | `WowClassic.exe` | `WoWClassic` | `WoWClassic-x86_64` |
 | `wow_anniversary` | `WowClassic.exe` | `WoWClassic` | `WoWClassic-x86_64` |
+| `wowf` | `Wow.exe` | `WoW` | `WoW-x86_64` |
 
 Battle.net platform products (`agent`, `bna`, `bts`, `catalogs`) do not have
 process detection entries.

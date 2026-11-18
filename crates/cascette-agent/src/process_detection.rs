@@ -36,6 +36,7 @@ pub fn executable_names(product_code: &str) -> &'static [&'static str] {
         "wow_classic_titan" | "wow_anniversary" => {
             &["WowClassic.exe", "WoWClassic", "WoWClassic-x86_64"]
         }
+        "wowf" => &["Wow.exe", "WoW", "WoW-x86_64"],
         _ => &[],
     }
 }
@@ -88,14 +89,14 @@ mod tests {
     #[test]
     fn test_executable_names() {
         let names = executable_names("wow");
-        assert!(!names.is_empty());
+        assert_ne!(names.len(), 0);
         assert!(names.contains(&"Wow.exe"));
     }
 
     #[test]
     fn test_executable_names_unknown() {
         let names = executable_names("unknown_product");
-        assert!(names.is_empty());
+        assert_eq!(names.len(), 0);
     }
 
     #[test]
@@ -106,6 +107,6 @@ mod tests {
 
     #[test]
     fn test_game_pids_unknown_product() {
-        assert!(game_pids("nonexistent_game").is_empty());
+        assert_eq!(game_pids("nonexistent_game").len(), 0);
     }
 }

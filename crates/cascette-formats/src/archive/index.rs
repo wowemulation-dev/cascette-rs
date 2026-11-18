@@ -2525,7 +2525,7 @@ mod tests {
         builder.clear();
 
         assert_eq!(builder.len(), 0);
-        assert!(builder.is_empty());
+        assert_eq!(builder.len(), 0);
     }
 
     #[cfg(test)]
@@ -2801,7 +2801,7 @@ mod tests {
 
                 if let Ok(index) = result {
                     prop_assert_eq!(index.entries.len(), large_count.min(1000));
-                    prop_assert!(!index.toc.is_empty());
+                    prop_assert_ne!(index.toc.len(), 0);
                 }
             }
         }

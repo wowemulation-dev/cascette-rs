@@ -157,9 +157,10 @@ impl InstallPipeline {
 
                     let tag_names = self.config.tag_query.tag_names();
                     let tags: Vec<&str> = tag_names.iter().map(String::as_str).collect();
+                    let tag_queries = self.config.tag_query.tag_queries();
 
                     info!(
-                        tags = ?tags,
+                        tag_queries = ?self.config.tag_query.tag_queries(),
                         product = %self.config.product,
                         region = %self.config.region,
                         locale = %self.config.tag_query.locale,
@@ -193,13 +194,13 @@ impl InstallPipeline {
                     let download_artifacts = if self.config.backfill_mode {
                         classify::classify_backfill_artifacts(
                             &manifests.download,
-                            &tags,
+                            &tag_queries,
                             &known_keys,
                         )?
                     } else {
                         classify::classify_download_artifacts(
                             &manifests.download,
-                            &tags,
+                            &tag_queries,
                             &known_keys,
                         )?
                     };

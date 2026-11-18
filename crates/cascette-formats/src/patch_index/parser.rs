@@ -411,7 +411,7 @@ mod tests {
         let data = [0, 0, 0, 0, 16];
         let (ks, entries) = parse_block2(&data).unwrap();
         assert_eq!(ks, 16);
-        assert!(entries.is_empty());
+        assert_eq!(entries.len(), 0);
     }
 
     #[test]
@@ -448,7 +448,7 @@ mod tests {
 
         let (ks, entries, espec) = parse_block6(&data).unwrap();
         assert_eq!(ks, 16);
-        assert!(entries.is_empty());
+        assert_eq!(entries.len(), 0);
         assert!(espec.is_none());
     }
 

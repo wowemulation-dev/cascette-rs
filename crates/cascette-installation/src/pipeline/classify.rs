@@ -158,20 +158,21 @@ pub fn classify_artifacts<S: BuildHasher>(
 /// Classify download manifest entries filtered by platform tags.
 ///
 /// The download manifest contains the bulk of game data (CASC archive blobs)
-/// that the install manifest does not cover. Tags filter entries to the
-/// target platform/architecture/locale using bitmask intersection (AND logic).
+/// that the install manifest does not cover. Tag queries filter entries
+/// using the client's rule: required tags AND, optional (`?`) tags
+/// any-match, unioned across the target and base queries.
 ///
 /// Returns artifacts sorted by priority then encoding key for sequential CDN access.
 pub fn classify_download_artifacts<S: BuildHasher>(
     download: &DownloadManifest,
-    tags: &[&str],
+    tag_queries: &[Vec<(String, bool)>],
     local_keys: &std::collections::HashSet<String, S>,
 ) -> InstallationResult<ArtifactSet> {
-    let entries = if tags.is_empty() {
+    let entries = if tag_queries.is_empty() {
         download.entries.iter().enumerate().collect::<Vec<_>>()
     } else {
-        // Use tag query with OR-within-group, AND-between-groups logic
-        download.entries_by_tag_query(tags)
+        // Client rule: required-AND + optional-ANY, union over queries
+        download.entries_by_tag_queries(tag_queries)
     };
 
     let tag_matched = entries.len();
@@ -190,7 +191,7 @@ pub fn classify_download_artifacts<S: BuildHasher>(
         let priority_value = entry.effective_priority(&download.header);
 
         required.push(ArtifactDescriptor {
-            path: ekey_hex.clone(),
+            path: ekey_hex,
             content_key: ContentKey::from_bytes([0u8; 16]),
             encoding_key: entry.encoding_key,
             file_size: entry.file_size.as_u64() as u32,
@@ -229,13 +230,13 @@ pub fn classify_download_artifacts<S: BuildHasher>(
 /// so they sort before any freshly-installed files that respect manifest priority.
 pub fn classify_backfill_artifacts<S: BuildHasher>(
     download: &DownloadManifest,
-    tags: &[&str],
+    tag_queries: &[Vec<(String, bool)>],
     local_keys: &std::collections::HashSet<String, S>,
 ) -> InstallationResult<ArtifactSet> {
-    let entries = if tags.is_empty() {
+    let entries = if tag_queries.is_empty() {
         download.entries.iter().enumerate().collect::<Vec<_>>()
     } else {
-        download.entries_by_tag_query(tags)
+        download.entries_by_tag_queries(tag_queries)
     };
 
     let tag_matched = entries.len();
@@ -252,7 +253,7 @@ pub fn classify_backfill_artifacts<S: BuildHasher>(
 
         // Promote all remaining files to highest priority for backfill.
         required.push(ArtifactDescriptor {
-            path: ekey_hex.clone(),
+            path: ekey_hex,
             content_key: ContentKey::from_bytes([0u8; 16]),
             encoding_key: entry.encoding_key,
             file_size: entry.file_size.as_u64() as u32,
