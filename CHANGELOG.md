@@ -10,6 +10,16 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- ci: release workflow (`.github/workflows/release.yml`) builds
+  `cascette-ribbit` and `cascette-agent` archives for Linux x86_64, macOS
+  aarch64, and Windows x86_64 on `v*` tags and uploads them to a draft GitHub
+  release
+- cascette-agent: `GET /agent` returns a per-process UUID `authorization`
+  token instead of an empty string
+- cascette-client-storage: `validate_indices` example validates every local
+  `.idx` file against the hardened V7 reader and round-trips it through the
+  builder, verifying that each file keeps its own segment size
+
 - cascette-protocol, cascette-import, cascette-agent: support for the `wowf`
   (World of Warcraft: Forever) product code. `wowf` maps to the `wow` product
   tag, the BlizzTrack provider fetches its builds, and process detection uses
@@ -62,9 +72,46 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Replaced `jactionlint` with `arbitre` (upstream rename, v3) for
+  GitHub Actions workflow linting; `.mise.toml` now declares `arbitre`.
+- cascette-cache: `CdnClient` now performs real HTTP requests through `reqwest`
+  with endpoint failover, exponential backoff retries, and HTTP Range requests.
+  Content, encoding, and config paths use the hex key directly instead of
+  hex-encoding it twice. `CdnClient::new` returns `Result` instead of panicking;
+  non-retryable client errors (4xx except 408 and 429) fail without retry or
+  failover; config hashes are case-normalized before path construction
+- cascette-cache: encoding-key validation compares the MD5 of the data against
+  the expected `EncodingKey`; automatic promotion from lower layers to L1 is
+  implemented for all promotion strategies; memory pressure uses `sysinfo` and
+  shrinks pools instead of clearing them; unused-buffer cleanup caps pools at
+  `min_pool_size`
+- cascette-cache: streaming processes the complete input instead of stopping
+  at `max_buffered_chunks` and returning truncated data
+- cascette-agent: SQLite access is serialized with a `tokio::sync::Mutex`
+  around the turso connection, fixing concurrent transaction panics between
+  handlers and the operation runner
+- cascette-agent: CORS validates full loopback origins instead of substring
+  matching; requests with a non-loopback `Host` header are rejected when bound
+  to loopback; `/admin_command` is registered only with `--allowcommands`;
+  admin compatibility endpoints are documented as no-op stubs
+- dependencies: updated `serde_json` to 1.0.157 (fixes RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650, RUSTSEC-2026-0659) and `pin-project-lite` to 0.2.19;
+  removed stale `deny.toml` ignores
+- docs: updated MSRV references to 1.98, added `CONTRIBUTING.md` and
+  `SECURITY.md`, documented actual cache and agent capabilities and limits,
+  corrected agent CLI flag names and environment variables
+- ci: added `cascette-cache` and `cascette-protocol` to the WASM compilation
+  job and added an all-features test step on stable Linux
+
 - tools: `generate_wow_paths.sh` and `verify_mirror_sizes.sh` include the new build
   wow_classic_titan 3.80.2.68943 (1061 builds total); stale per-product build-count
   comments removed from `verify_mirror_sizes.sh`
+
+- tools: `generate_wow_paths.sh` and `verify_mirror_sizes.sh` resynced to the
+  wago build database (Generated: 2026-12-14): 22 new builds across `wow`,
+  `wow_anniversary`, `wow_classic`, `wow_classic_era`, `wow_classic_titan`,
+  and `wowf` (1109 total); corrected the `cdn_config` hash for 5 builds whose
+  latest-build config rotated in the database
 
 - cascette-installation: `InstallConfig`, `UpdateConfig`, and `ExtractConfig` use
   `tag_query: TagQuery` instead of `platform_tags` and `locale` fields
@@ -79,6 +126,35 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- cascette-client-storage: V7 index parsing validates header, sorted-section,
+  and update-entry hashes, reads 512-byte update pages with 21 entries per
+  page and a minimum `0x7800` update section, accepts `Set` and `Create`
+  update statuses and both sorted-hash writer variants, and keeps the loaded
+  segment size through save
+- cascette-client-storage: KMT V7/V8 parsing validates sorted and update
+  headers and hash key sizes; local archive checks validate local header
+  checksums
+- cascette-formats: BLTE parsing validates header size, flags, and chunk
+  checksums; nested Frame chunks expand iteratively without a depth limit;
+  the LZ4 block-size range includes `0x400`
+- cascette-formats: BPSV parsing accepts leading comments, sequence metadata,
+  and legacy typed `##seqn!DEC:4` headers
+- cascette-formats: TVFS, encoding, and patch archive parsers validate key
+  sizes, header sizes, and non-zero block counts while accepting observed
+  format variations
+- cascette-formats: keyring config parsing accepts variable key ID and value
+  lengths and optional whitespace around `=`; validation rejects duplicate
+  key IDs with different values
+- cascette-crypto: TACT key parsing accepts 1-16 byte values (zero-padded to
+  16 bytes) and rejects conflicting duplicate key IDs
+- cascette-protocol: TACT v2 queries use `/v2/summary` and
+  `/v2/products/{product}/...` paths, with `/v2/products/summary` fallback
+- cascette-cache: `StreamingProcessor::process_stream` no longer truncates
+  input larger than `max_buffered_chunks * chunk_size`; all chunks are returned
+- cascette-cache: encoding-key validation no longer reports success for any
+  non-empty key and data
+- cascette-agent: lifecycle integration test registers the product before
+  install and runs in the default test suite instead of being ignored
 - cascette-installation: tag filtering now includes locale and content-type tags
   (`enUS`, `speech`, `text`), preventing oversized downloads that ignored locale
 - cascette-installation: `bytes` field on `ProgressEvent::FileComplete` set
@@ -285,8 +361,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lookups, round-trip for all three products)
 - cascette-formats: Patch archive header hash verification via
   `PatchArchive::header_region_size()`, `compute_header_hash()`, and
-  `verify_header_hash()`. Validates that MD5 of the header region (fixed header
-  + extended header + block table) matches the CDN content key.
+  `verify_header_hash()`. Validates that MD5 of the header region (fixed header,
+  extended header, and block table) matches the CDN content key.
 - cascette-formats: Patch Index (`patch_index/`) module for the block-based
   format referenced by build config `patch-index` key. Parses header with block
   descriptors, block type 2 entries (source/target EKey pairs with sizes), and
@@ -318,7 +394,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - docs: Config format documentation updated with missing build config keys
   (`client-version`, `feature-placeholder`, `feature-use-hardlinks`,
   `no-frame-encoding`, `vfs-N-espec`) and corrected key-value separator
-  description to ` = ` (space-equals-space)
+  description to space-equals-space
 - cascette-formats: TVFS header `InvalidHeaderSize` error now shows both actual
   and expected values instead of hardcoded "expected 46"
 - cascette-formats: TVFS header gains `cft_offs_size()`, `est_offs_size()`, and
@@ -742,7 +818,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Updated all documentation to use nextest instead of cargo test
 - Added performance profiling section to testing documentation
 
-## [0.2.0] - 2025-01-20
+## [0.2.0] - 2026-01-20
 
 ### Breaking Changes
 
@@ -759,7 +835,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `#[default]` attribute on enum variants
 - Updated code to satisfy new clippy lints in Rust 1.92.0
 
-## [0.1.0] - 2025-01-15
+## [0.1.0] - 2026-01-15
 
 ### Added
 
