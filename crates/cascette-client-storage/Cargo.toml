@@ -53,10 +53,11 @@ tracing = { workspace = true }
 winapi = { version = "0.3", features = [
   "handleapi",
   "memoryapi",
+  "minwinbase",
   "minwindef",
-  "winnt",
-  "securitybaseapi",
   "sddl",
+  "winbase",
+  "winnt",
 ] }
 
 [target.'cfg(unix)'.dependencies]

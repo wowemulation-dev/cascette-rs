@@ -14,16 +14,10 @@ use std::path::{Path, PathBuf};
 
 use crate::{Result, StorageError};
 
-use super::control_block::{LOCK_FILE_SUFFIX, SHMEM_FILE_SUFFIX};
-
-/// Lock file timeout in seconds.
-const LOCK_TIMEOUT_SECS: u64 = 100;
+use super::control_block::SHMEM_FILE_SUFFIX;
 
 /// Maximum path length for shmem name normalization.
 const MAX_PATH_LENGTH: usize = 248;
-
-/// Maximum number of retries for CreateFileMapping.
-const MAX_CREATE_RETRIES: u32 = 10;
 
 /// Platform shared memory handle for Windows.
 ///

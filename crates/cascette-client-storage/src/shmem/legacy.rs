@@ -1067,14 +1067,14 @@ mod windows {
 
     use winapi::ctypes::c_void;
     use winapi::shared::minwindef::{DWORD, LPVOID};
-    use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
-    use winapi::um::memoryapi::{
-        CreateFileMappingA, FILE_MAP_ALL_ACCESS, MapViewOfFile, UnmapViewOfFile,
+    use winapi::shared::sddl::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorA, SDDL_REVISION_1,
     };
+    use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
+    use winapi::um::memoryapi::{FILE_MAP_ALL_ACCESS, MapViewOfFile, UnmapViewOfFile};
     use winapi::um::minwinbase::SECURITY_ATTRIBUTES;
-    use winapi::um::sddl::ConvertStringSecurityDescriptorToSecurityDescriptorA;
-    use winapi::um::securitybaseapi::LocalFree;
-    use winapi::um::winnt::{HANDLE, PAGE_READWRITE, PSECURITY_DESCRIPTOR, SDDL_REVISION_1};
+    use winapi::um::winbase::{CreateFileMappingA, LocalFree};
+    use winapi::um::winnt::{HANDLE, PAGE_READWRITE, PSECURITY_DESCRIPTOR};
 
     use crate::{Result, StorageError};
 
@@ -1095,7 +1095,8 @@ mod windows {
         /// machine from reading or modifying the shared memory.
         #[allow(unsafe_code)]
         pub(super) fn create(name: &str, size: usize) -> Result<Self> {
-            let c_name = CString::new(name)
+            // Validate the name contains no interior NUL before use
+            CString::new(name)
                 .map_err(|e| StorageError::SharedMemory(format!("Invalid name: {e}")))?;
 
             // Create security descriptor using SDDL
@@ -1110,7 +1111,7 @@ mod windows {
             let success = unsafe {
                 ConvertStringSecurityDescriptorToSecurityDescriptorA(
                     sddl.as_ptr(),
-                    SDDL_REVISION_1,
+                    u32::from(SDDL_REVISION_1),
                     &mut security_descriptor,
                     ptr::null_mut(),
                 )
