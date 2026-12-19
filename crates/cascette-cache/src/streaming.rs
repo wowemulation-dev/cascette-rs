@@ -240,12 +240,6 @@ where
             chunks.push(chunk_data);
             stream.current_chunk += 1;
             stream.total_processed += bytes_read as u64;
-
-            // Check buffer limits
-            if chunks.len() >= self.config.max_buffered_chunks {
-                // In a real implementation, this would flush to cache
-                break;
-            }
         }
 
         Ok(chunks)
@@ -502,14 +496,9 @@ mod tests {
             .await
             .expect("Test operation should succeed");
 
-        // Should be limited by max_buffered_chunks
-        assert_eq!(chunks.len(), 5);
-
-        // Each chunk should be 1KB except possibly the last one
-        for (i, chunk) in chunks.iter().enumerate() {
-            if i < chunks.len() - 1 {
-                assert_eq!(chunk.len(), 1024);
-            }
-        }
+        // All chunks must be produced; max_buffered_chunks must not truncate
+        assert_eq!(chunks.len(), 10);
+        let reconstructed = processor.reconstruct_content(&chunks);
+        assert_eq!(reconstructed.as_ref(), large_data.as_slice());
     }
 }

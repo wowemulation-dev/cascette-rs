@@ -443,6 +443,22 @@ impl MemoryPool for SizedMemoryPool {
     }
 }
 
+impl SizedMemoryPool {
+    /// Reduce pooled buffers in every content-type pool by `factor` (0.0..=1.0)
+    pub fn shrink(&self, factor: f32) {
+        for pool in self.pools.values() {
+            pool.shrink(factor);
+        }
+    }
+
+    /// Keep at most `max_buffers` cached buffers per pool
+    pub fn retain(&self, max_buffers: usize) {
+        for pool in self.pools.values() {
+            pool.retain(max_buffers);
+        }
+    }
+}
+
 impl Default for SizedMemoryPool {
     fn default() -> Self {
         Self::new()
@@ -1027,8 +1043,8 @@ impl BackgroundMemoryManager {
             && let Some(pattern) = patterns.get(&content_type)
             && pattern.needs_tuning()
         {
-            // In a full implementation, this would adjust the pool size
-            // For now, we just log the recommendation
+            // Pool capacity is fixed per size class; tuning reports the
+            // recommended size for operators and future policy changes.
             #[allow(unused_variables)]
             let recommended_size = pattern.recommended_pool_size();
 
@@ -1078,7 +1094,7 @@ impl BackgroundMemoryManager {
             match response {
                 PressureResponse::ReducePools(percentage) => {
                     let reduction_factor = 1.0 - (percentage as f32 / 100.0);
-                    Self::scale_all_pools(pool, reduction_factor).await;
+                    Self::scale_all_pools(pool, reduction_factor);
                 }
                 PressureResponse::ClearSmallPools => {
                     let _ = pool.clear().await;
@@ -1096,22 +1112,30 @@ impl BackgroundMemoryManager {
     }
 
     fn cleanup_unused_buffers(
-        _pool: &Arc<SizedMemoryPool>,
+        pool: &Arc<SizedMemoryPool>,
         _max_age: Duration,
-        _min_pool_size: usize,
+        min_pool_size: usize,
     ) {
-        // Cleanup implementation would track buffer ages and remove old ones
-        // This requires extending the pool implementation with age tracking
+        // Buffer age is not tracked; cap each pool at the configured minimum
+        // retained size to release unused capacity.
+        pool.retain(min_pool_size);
     }
 
-    /// Stub: returns constant low pressure. Production use would check system memory.
+    /// Estimate memory pressure as the used fraction of total system memory.
     fn estimate_memory_pressure() -> f32 {
-        0.3
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        let total = sys.total_memory();
+        if total == 0 {
+            return 0.0;
+        }
+        let available = sys.available_memory().min(total);
+        let used = total - available;
+        (used as f32 / total as f32).clamp(0.0, 1.0)
     }
 
-    async fn scale_all_pools(pool: &Arc<SizedMemoryPool>, _factor: f32) {
-        // TODO: scale pool sizes by factor instead of clearing
-        let _ = pool.clear().await;
+    fn scale_all_pools(pool: &Arc<SizedMemoryPool>, factor: f32) {
+        pool.shrink(factor);
     }
 
     pub fn submit_task(&self, task: OptimizationTask) -> NgdpCacheResult<()> {

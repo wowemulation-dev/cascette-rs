@@ -226,33 +226,19 @@ impl<K: CacheKey + 'static> MultiLayerCacheImpl<K> {
         })
     }
 
-    /// Check if a key should be promoted based on the configured strategy
-    fn should_promote(&self, key: &K, current_layer: usize) -> bool {
+    /// Decide whether a tracked entry should be promoted to the top layer.
+    fn should_promote_tracker(&self, tracker: &PromotionTracker, current_layer: usize) -> bool {
         if current_layer == 0 {
-            return false; // Already in top layer
+            return false;
         }
-
-        let tracker = self
-            .promotion_tracker
-            .read()
-            .map_err(|_| CacheError::LockTimeout("promotion tracker read lock".to_string()));
-
-        if let Ok(tracker_guard) = tracker {
-            if let Some(tracker) = tracker_guard.get(key) {
-                match &self.config.promotion_strategy {
-                    PromotionStrategy::OnHit => true,
-                    PromotionStrategy::AfterNHits(n) => tracker.hit_count >= *n as u64,
-                    PromotionStrategy::FrequencyBased { threshold } => {
-                        tracker.access_frequency() >= *threshold
-                    }
-                    PromotionStrategy::AgeBased { min_age } => tracker.age() >= *min_age,
-                    PromotionStrategy::Manual => false,
-                }
-            } else {
-                false
+        match &self.config.promotion_strategy {
+            PromotionStrategy::OnHit => true,
+            PromotionStrategy::AfterNHits(n) => tracker.hit_count >= u64::from(*n),
+            PromotionStrategy::FrequencyBased { threshold } => {
+                tracker.access_frequency() >= *threshold
             }
-        } else {
-            false
+            PromotionStrategy::AgeBased { min_age } => tracker.age() >= *min_age,
+            PromotionStrategy::Manual => false,
         }
     }
 
@@ -763,42 +749,36 @@ impl<K: CacheKey + 'static> AsyncCache<K> for MultiLayerCacheImpl<K> {
                     // Found in this layer
                     self.layer_hits[layer_index].fetch_add(1, Ordering::Relaxed);
 
-                    // Update promotion tracking
+                    // Update promotion tracking and decide whether to copy
+                    // the entry into the top layer. Do this without holding
+                    // the tracker lock while calling into the layers.
+                    let mut promote = false;
                     if let Ok(mut tracker) = self.promotion_tracker.write() {
                         if let Some(entry_tracker) = tracker.get_mut(key) {
                             entry_tracker.update_access();
-
-                            // Check for promotion opportunity
-                            if self.should_promote(key, layer_index) {
-                                // DESIGN DECISION: Cache promotion is deferred
-                                //
-                                // Background promotion from L2 (disk) to L1 (memory) is not implemented
-                                // to avoid complexity:
-                                //
-                                // Option 1: Arc<Self> with tokio::spawn
-                                //   - Would require changing the struct to be Arc-wrapped at construction
-                                //   - All internal methods would need Arc<Self> instead of &self
-                                //   - Significant refactoring across the crate
-                                //
-                                // Option 2: Background task queue (mpsc channel)
-                                //   - Cleaner separation but adds channel overhead
-                                //   - Requires a separate background task to process promotions
-                                //   - Queue could fill up during high load
-                                //
-                                // Option 3: Synchronous promotion (call promote_entry here)
-                                //   - Adds latency to cache hits
-                                //   - Could cause cascading delays
-                                //   - Not suitable for hot path
-                                //
-                                // Current behavior: Tracking is updated but promotion is skipped.
-                                // Entries remain in L2 until natural eviction or explicit put to L1.
-                                // This is acceptable for CASC file caching where read patterns are
-                                // typically sequential (one-time access) rather than hot-spot based.
-                                let _ = layer_index; // Silence unused warning
-                            }
+                            promote = self.should_promote_tracker(entry_tracker, layer_index);
                         } else {
                             // First access - start tracking
-                            tracker.insert(key.clone(), PromotionTracker::new(layer_index));
+                            let new_tracker = PromotionTracker::new(layer_index);
+                            promote = self.should_promote_tracker(&new_tracker, layer_index);
+                            tracker.insert(key.clone(), new_tracker);
+                        }
+                    }
+
+                    if promote && layer_index > 0 {
+                        if let Err(e) = self.layers[0].put(key.clone(), value.clone()).await {
+                            eprintln!(
+                                "Failed to promote key {} to top layer: {}",
+                                key.as_cache_key(),
+                                e
+                            );
+                        } else {
+                            if let Ok(mut tracker) = self.promotion_tracker.write()
+                                && let Some(entry_tracker) = tracker.get_mut(key)
+                            {
+                                entry_tracker.current_layer = 0;
+                            }
+                            self.promotion_count.fetch_add(1, Ordering::Relaxed);
                         }
                     }
 
@@ -1197,10 +1177,34 @@ mod tests {
         assert_eq!(from_l1_after, Some(value));
     }
 
-    // NOTE: Auto-promotion from L2 to L1 is intentionally deferred.
-    // See the DESIGN DECISION comment in get() method for rationale.
-    // Manual promotion via promote_entry() is tested in test_manual_promotion above.
-    // A test for automatic promotion would be added when/if Option 2 (task queue) is implemented.
+    #[tokio::test]
+    async fn test_multi_layer_auto_promotion() {
+        let cache = create_test_cache();
+        let key = RibbitKey::new("auto_promote", "us");
+        let value = Bytes::from("auto promote data");
+
+        cache
+            .put_to_layer(key.clone(), value.clone(), 1)
+            .await
+            .expect("Operation should succeed");
+        assert_eq!(
+            cache
+                .get_from_layer(&key, 0)
+                .await
+                .expect("Operation should succeed"),
+            None
+        );
+
+        let hit = cache.get(&key).await.expect("Operation should succeed");
+        assert_eq!(hit, Some(value.clone()));
+        assert_eq!(
+            cache
+                .get_from_layer(&key, 0)
+                .await
+                .expect("Operation should succeed"),
+            Some(value)
+        );
+    }
 
     #[tokio::test]
     async fn test_multi_layer_stats() {

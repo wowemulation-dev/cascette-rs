@@ -423,13 +423,11 @@ impl NgdpValidationHooks {
         let start_time = Instant::now();
         let hash_start = Instant::now();
 
-        // Generate content key from data and validate against encoding key
-        let _content_key = ContentKey::from_data(data);
+        // Encoding keys are MD5 hashes of the encoded file bytes.
+        let computed_key = EncodingKey::from_data(data);
         let hash_time = hash_start.elapsed();
 
-        // For now, we assume encoding key validation is successful if we can compute content key
-        // In a real implementation, this would involve more complex NGDP encoding key validation
-        let is_valid = !encoding_key.to_string().is_empty() && !data.is_empty();
+        let is_valid = computed_key == *encoding_key;
         let validation_time = start_time.elapsed();
 
         let result = if is_valid {
@@ -1016,6 +1014,12 @@ mod tests {
             .expect("Operation should succeed");
         assert!(result.is_valid);
         assert!(result.validation_time > std::time::Duration::ZERO);
+
+        let wrong_key = EncodingKey::from_data(b"different data");
+        let invalid_result = hooks
+            .validate_encoding_key(&wrong_key, data)
+            .expect("Operation should succeed");
+        assert!(!invalid_result.is_valid);
     }
 
     #[tokio::test]

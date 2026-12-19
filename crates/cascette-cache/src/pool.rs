@@ -224,6 +224,23 @@ impl SizeClassPool {
             self.current_size.store(0, Ordering::Relaxed);
         }
     }
+
+    /// Reduce pooled buffers to a fraction of the current count
+    fn shrink(&self, factor: f32) {
+        if let Ok(mut buffers) = self.buffers.try_lock() {
+            let target = ((buffers.len() as f32) * factor.clamp(0.0, 1.0)).floor() as usize;
+            buffers.truncate(target);
+            self.current_size.store(buffers.len(), Ordering::Relaxed);
+        }
+    }
+
+    /// Keep at most `max_buffers` pooled buffers
+    fn retain(&self, max_buffers: usize) {
+        if let Ok(mut buffers) = self.buffers.try_lock() {
+            buffers.truncate(max_buffers);
+            self.current_size.store(buffers.len(), Ordering::Relaxed);
+        }
+    }
 }
 
 /// High-performance memory pool optimized for NGDP workloads
@@ -310,6 +327,20 @@ impl NgdpMemoryPool {
     pub fn clear(&self) {
         for pool in &self.pools {
             pool.clear();
+        }
+    }
+
+    /// Reduce each pool's cached buffers by the given factor (0.0..=1.0)
+    pub fn shrink(&self, factor: f32) {
+        for pool in &self.pools {
+            pool.shrink(factor);
+        }
+    }
+
+    /// Keep at most `max_buffers` cached buffers per size class
+    pub fn retain(&self, max_buffers: usize) {
+        for pool in &self.pools {
+            pool.retain(max_buffers);
         }
     }
 

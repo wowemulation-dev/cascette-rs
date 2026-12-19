@@ -132,9 +132,9 @@ impl<K: CacheKey + 'static> DiskCache<K> {
             sync_handle: None,
         };
 
-        // Note: For now, we won't rebuild the index from disk files
-        // This would require complex key parsing logic that depends on the key type
-        // For the persistence test to work, we need a different approach
+        // Existing files are discovered lazily on first get() by probing the
+        // deterministic path for the key. Untouched files are not indexed
+        // until accessed; size() scans the directory when the index is empty.
 
         Ok(cache)
     }
@@ -156,17 +156,6 @@ impl<K: CacheKey + 'static> DiskCache<K> {
         }
 
         Ok(cache)
-    }
-
-    /// Rebuild the in-memory index from existing disk files
-    /// (Placeholder implementation - would scan disk in production)
-    #[allow(unused)]
-    #[allow(clippy::unused_self)] // Kept for future implementation
-    fn rebuild_index(&self) {
-        // In production, this would scan the cache directory
-        // and rebuild the index from existing files
-        // For now, start with empty index
-        // This is a complex problem that would require key type-specific parsing
     }
 
     /// Start background cleanup task for expired and excess entries
@@ -389,8 +378,8 @@ impl<K: CacheKey + 'static> DiskCache<K> {
     /// Read large file using memory mapping
     #[allow(clippy::unused_self)] // Kept for trait consistency
     fn read_file_mmap(&self, path: &Path, expected_size: usize) -> CacheResult<Bytes> {
-        // For now, fall back to regular read
-        // In production, this would use memmap2 crate for memory-mapped I/O
+        // Bytes requires owned storage, so read into a buffer even for large
+        // files.
         let mut file = File::open(path).map_err(CacheError::Io)?;
         let mut buffer = Vec::with_capacity(expected_size);
         file.read_to_end(&mut buffer).map_err(CacheError::Io)?;
@@ -417,8 +406,11 @@ impl<K: CacheKey + 'static> DiskCache<K> {
             expiration_count: 0, // Would need separate counter
             entry_count: current_entries,
             memory_usage_bytes: current_disk_usage as usize,
-            max_memory_usage_bytes: current_disk_usage as usize, // Placeholder
-            created_at_ms: now_ms,                               // Placeholder
+            max_memory_usage_bytes: self
+                .config
+                .max_disk_bytes
+                .unwrap_or(current_disk_usage as usize),
+            created_at_ms: now_ms,
             updated_at_ms: now_ms,
             avg_get_time: Duration::ZERO, // Would need separate tracking
             avg_put_time: Duration::ZERO, // Would need separate tracking
