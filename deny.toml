@@ -27,6 +27,11 @@ ignore = [
     # RUSTSEC-2026-0543: chrono is unmaintained; no safe upgrade exists.
     # Cascette-agent uses chrono for timestamps; turso pulls it in transitively.
     "RUSTSEC-2026-0543",
+    # RUSTSEC-2024-0436: paste is unmaintained; no patched version exists.
+    # turso_core pulls it in transitively; the crate is a proc-macro helper
+    # with no security exposure. cargo-deny >= 0.22 defaults the unmaintained
+    # scope to workspace and does not flag this; CI's pinned 0.21.0 does.
+    "RUSTSEC-2024-0436",
 ]
 
 # License compliance
