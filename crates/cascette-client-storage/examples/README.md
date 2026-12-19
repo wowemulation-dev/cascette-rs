@@ -76,3 +76,16 @@ Opens a local installation, loads indices and archives, then reads a sample of e
 ```bash
 CASCETTE_WOW_PATH=/path/to/wow cargo run -p cascette-client-storage --features local-install --example read_archives
 ```
+
+## validate_indices
+
+Validates every `Data/data/*.idx` file with the hardened V7 reader (header and
+sorted-section hashes, bucket match, field lengths, update-section guards),
+then round-trips each file through the builder into a temporary directory.
+The round-trip manager is configured with the opposite segment-size class, so
+a loaded file keeping its own segment size is verified, not assumed. Reports
+per-file entry counts and segment-size classes. Exits non-zero on any failure.
+
+```bash
+CASCETTE_WOW_PATH=/path/to/wow cargo run -p cascette-client-storage --features local-install --example validate_indices
+```

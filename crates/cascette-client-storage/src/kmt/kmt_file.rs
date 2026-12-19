@@ -120,6 +120,11 @@ impl KmtV8InnerHeader {
             )));
         }
         let bucket_index = data[2];
+        if bucket_index > 0x0F {
+            return Err(StorageError::InvalidFormat(format!(
+                "KMT V8 inner header: bucket_index {bucket_index} > 15"
+            )));
+        }
         let flags = data[3];
         let key_size = data[4];
         if key_size != 8 {
@@ -399,19 +404,23 @@ impl KmtV8UpdatePage {
         true
     }
 
-    /// Parse from a 1024-byte buffer. Returns `None` for empty pages.
-    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+    /// Parse from a 1024-byte buffer. Returns `Ok(None)` for empty pages.
+    ///
+    /// Every occupied update slot is validated against its hash guard.
+    pub fn from_bytes(data: &[u8]) -> Result<Option<Self>> {
         if data.len() < KMT_V8_UPDATE_PAGE_SIZE {
-            return None;
+            return Ok(None);
         }
         // First 4 bytes zero means empty page
         if data[0..4] == [0, 0, 0, 0] {
-            return None;
+            return Ok(None);
         }
 
         let mut entries = Vec::new();
         let mut offset = 0;
-        while offset + KMT_V8_UPDATE_ENTRY_SIZE <= KMT_V8_UPDATE_PAGE_SIZE {
+        while offset + KMT_V8_UPDATE_ENTRY_SIZE <= KMT_V8_UPDATE_PAGE_SIZE
+            && entries.len() < KMT_V8_ENTRIES_PER_PAGE
+        {
             let hash_guard = u32::from_le_bytes([
                 data[offset],
                 data[offset + 1],
@@ -421,16 +430,20 @@ impl KmtV8UpdatePage {
             if hash_guard == 0 {
                 break;
             }
-            if let Ok(entry) = KmtV8UpdateEntry::parse(&data[offset..]) {
-                entries.push(entry);
+            let entry = KmtV8UpdateEntry::parse(&data[offset..offset + KMT_V8_UPDATE_ENTRY_SIZE])?;
+            if !entry.validate_hash_guard() {
+                return Err(StorageError::InvalidFormat(format!(
+                    "KMT V8 update entry hash guard mismatch at page offset {offset}"
+                )));
             }
+            entries.push(entry);
             offset += KMT_V8_UPDATE_ENTRY_SIZE;
         }
 
         if entries.is_empty() {
-            None
+            Ok(None)
         } else {
-            Some(Self { entries })
+            Ok(Some(Self { entries }))
         }
     }
 
@@ -471,7 +484,9 @@ pub struct KmtV8File {
 impl KmtV8File {
     /// Parse a KMT V8 file from raw bytes.
     ///
-    /// Validates the outer header Jenkins hash against the inner data.
+    /// Follows the Agent.exe validation pipeline: outer header hash,
+    /// inner header fields, guarded sorted section hash, and update
+    /// section hash guards (minimum 0x7800-byte update area).
     pub fn parse(data: &[u8]) -> Result<Self> {
         if data.len() < KMT_V8_OUTER_HEADER_SIZE {
             return Err(StorageError::InvalidFormat(
@@ -479,34 +494,95 @@ impl KmtV8File {
             ));
         }
 
-        // Parse outer header
         let outer_header = KmtV8OuterHeader::parse(data)?;
-        let inner_start = align_up(KMT_V8_OUTER_HEADER_SIZE, KMT_V8_INNER_ALIGNMENT);
-
-        let inner_end = inner_start + outer_header.data_length as usize;
-        if inner_end > data.len() {
+        let header_length = outer_header.data_length as usize;
+        if header_length < KMT_V8_INNER_HEADER_SIZE {
             return Err(StorageError::InvalidFormat(format!(
-                "KMT V8: inner data extends past EOF ({inner_end} > {})",
+                "KMT V8: unsupported header length {header_length} (need at least {KMT_V8_INNER_HEADER_SIZE})"
+            )));
+        }
+        let header_end = KMT_V8_OUTER_HEADER_SIZE
+            .checked_add(header_length)
+            .ok_or_else(|| StorageError::InvalidFormat("KMT V8: header length overflow".into()))?;
+        if header_end > data.len() {
+            return Err(StorageError::InvalidFormat(format!(
+                "KMT V8: header extends past EOF ({header_end} > {})",
                 data.len()
             )));
         }
 
-        // Validate Jenkins hash of inner data
-        let inner_data = &data[inner_start..inner_end];
-        let computed_hash = hashlittle(inner_data, 0);
-        if computed_hash != outer_header.hash {
+        // Outer hash covers bytes [8, 8 + data_length).
+        let header_region = &data[KMT_V8_OUTER_HEADER_SIZE..header_end];
+        let mut pc: u32 = 0;
+        let mut pb: u32 = 0;
+        hashlittle2(header_region, &mut pc, &mut pb);
+        if pc != outer_header.hash {
             return Err(StorageError::InvalidFormat(format!(
-                "KMT V8: hash mismatch (computed {computed_hash:#010x}, expected {:#010x})",
+                "KMT V8: hash mismatch (computed {pc:#010x}, expected {:#010x})",
                 outer_header.hash
             )));
         }
 
-        // Parse inner header
-        let inner_header = KmtV8InnerHeader::parse(inner_data)?;
+        let inner_header = KmtV8InnerHeader::parse(&header_region[..KMT_V8_INNER_HEADER_SIZE])?;
+        if inner_header.flags != 0 {
+            tracing::warn!(
+                "KMT V8: unknown flags 0x{:02x}, ignoring",
+                inner_header.flags
+            );
+        }
 
-        // Parse sorted entries (rest of inner data after inner header)
-        let sorted_data = &inner_data[KMT_V8_INNER_HEADER_SIZE..];
-        let sorted_count = sorted_data.len() / KMT_V8_SORTED_ENTRY_SIZE;
+        // Guarded sorted section, aligned to 16 bytes from file start.
+        let sorted_offset = align_up(header_end, 16);
+        if sorted_offset + 8 > data.len() {
+            return Err(StorageError::InvalidFormat(
+                "KMT V8: truncated sorted section header".into(),
+            ));
+        }
+        let entry_byte_count = u32::from_le_bytes(
+            data[sorted_offset..sorted_offset + 4]
+                .try_into()
+                .unwrap_or([0; 4]),
+        ) as usize;
+        let stored_hash = u32::from_le_bytes(
+            data[sorted_offset + 4..sorted_offset + 8]
+                .try_into()
+                .unwrap_or([0; 4]),
+        );
+        let sorted_data_start = sorted_offset + 8;
+        if entry_byte_count > data.len() - sorted_data_start {
+            return Err(StorageError::InvalidFormat(
+                "KMT V8: truncated sorted section entries".into(),
+            ));
+        }
+        let sorted_data = &data[sorted_data_start..sorted_data_start + entry_byte_count];
+        let sorted_count = entry_byte_count / KMT_V8_SORTED_ENTRY_SIZE;
+
+        // Validate rolling Jenkins hash over 32-byte entries (alternate
+        // iterative hashlittle is accepted for compatibility).
+        let mut hash: u32 = 0;
+        let mut hash2: u32 = 0;
+        for i in 0..sorted_count {
+            let offset = i * KMT_V8_SORTED_ENTRY_SIZE;
+            hashlittle2(
+                &sorted_data[offset..offset + KMT_V8_SORTED_ENTRY_SIZE],
+                &mut hash,
+                &mut hash2,
+            );
+        }
+        let mut alt_hash: u32 = 0;
+        for i in 0..sorted_count {
+            let offset = i * KMT_V8_SORTED_ENTRY_SIZE;
+            alt_hash = hashlittle(
+                &sorted_data[offset..offset + KMT_V8_SORTED_ENTRY_SIZE],
+                alt_hash,
+            );
+        }
+        if hash != stored_hash && alt_hash != stored_hash {
+            return Err(StorageError::InvalidFormat(format!(
+                "KMT V8: invalid sorted hash (computed {hash:#010x}, expected {stored_hash:#010x})"
+            )));
+        }
+
         let mut sorted_entries = Vec::with_capacity(sorted_count);
         for i in 0..sorted_count {
             let offset = i * KMT_V8_SORTED_ENTRY_SIZE;
@@ -515,16 +591,24 @@ impl KmtV8File {
             )?);
         }
 
-        // Parse update pages (aligned to 4096 after inner data)
-        let update_start = align_up(inner_end, KMT_V8_UPDATE_ALIGNMENT);
+        let update_start = align_up(sorted_data_start + entry_byte_count, 4096);
+        if update_start >= data.len() {
+            return Err(StorageError::InvalidFormat(
+                "KMT V8: truncated update section".into(),
+            ));
+        }
+        let available = data.len() - update_start;
+        if available < KMT_V8_MIN_UPDATE_SIZE {
+            return Err(StorageError::InvalidFormat(format!(
+                "KMT V8: truncated update section ({available} bytes, need {KMT_V8_MIN_UPDATE_SIZE})"
+            )));
+        }
+        let page_count = available / KMT_V8_UPDATE_PAGE_SIZE;
         let mut update_pages = Vec::new();
-        if update_start < data.len() {
-            let mut offset = update_start;
-            while offset + KMT_V8_UPDATE_PAGE_SIZE <= data.len() {
-                if let Some(page) = KmtV8UpdatePage::from_bytes(&data[offset..]) {
-                    update_pages.push(page);
-                }
-                offset += KMT_V8_UPDATE_PAGE_SIZE;
+        for page_index in 0..page_count {
+            let offset = update_start + page_index * KMT_V8_UPDATE_PAGE_SIZE;
+            if let Some(page) = KmtV8UpdatePage::from_bytes(&data[offset..])? {
+                update_pages.push(page);
             }
         }
 
@@ -536,36 +620,59 @@ impl KmtV8File {
         })
     }
 
+    /// Parse and validate a KMT V8 file for a specific bucket index.
+    pub fn parse_for_bucket(data: &[u8], bucket_index: u8) -> Result<Self> {
+        let file = Self::parse(data)?;
+        if file.inner_header.bucket_index != bucket_index {
+            return Err(StorageError::InvalidFormat(format!(
+                "KMT V8: bucket mismatch (header {}, expected {bucket_index})",
+                file.inner_header.bucket_index
+            )));
+        }
+        Ok(file)
+    }
+
     /// Serialize the file to bytes with correct alignment.
     pub fn to_bytes(&self) -> Vec<u8> {
-        // Build inner data: inner header + sorted entries
-        let sorted_size = self.sorted_entries.len() * KMT_V8_SORTED_ENTRY_SIZE;
-        let inner_size = KMT_V8_INNER_HEADER_SIZE + sorted_size;
-        let mut inner_data = Vec::with_capacity(inner_size);
-        inner_data.extend_from_slice(&self.inner_header.to_bytes());
-        for entry in &self.sorted_entries {
-            inner_data.extend_from_slice(&entry.to_bytes());
-        }
-
-        // Compute outer header
-        let hash = hashlittle(&inner_data, 0);
+        let inner_header_bytes = self.inner_header.to_bytes();
+        let header_length = inner_header_bytes.len();
+        let mut pc: u32 = 0;
+        let mut pb: u32 = 0;
+        hashlittle2(&inner_header_bytes, &mut pc, &mut pb);
         let outer_header = KmtV8OuterHeader {
-            data_length: inner_data.len() as u32,
-            hash,
+            data_length: header_length as u32,
+            hash: pc,
         };
 
-        // Assemble output
-        let inner_start = align_up(KMT_V8_OUTER_HEADER_SIZE, KMT_V8_INNER_ALIGNMENT);
-        let inner_end = inner_start + inner_data.len();
-        let update_start = align_up(inner_end, KMT_V8_UPDATE_ALIGNMENT);
-        let update_size = self.update_pages.len() * KMT_V8_UPDATE_PAGE_SIZE;
-        let total_size = update_start + update_size;
+        let inner_end = KMT_V8_OUTER_HEADER_SIZE + header_length;
+        let sorted_offset = align_up(inner_end, 16);
+
+        let mut sorted_entries_bytes =
+            Vec::with_capacity(self.sorted_entries.len() * KMT_V8_SORTED_ENTRY_SIZE);
+        for entry in &self.sorted_entries {
+            sorted_entries_bytes.extend_from_slice(&entry.to_bytes());
+        }
+        let mut sorted_hash: u32 = 0;
+        let mut sorted_hash2: u32 = 0;
+        for entry in &self.sorted_entries {
+            hashlittle2(&entry.to_bytes(), &mut sorted_hash, &mut sorted_hash2);
+        }
+        let mut sorted_section = Vec::with_capacity(8 + sorted_entries_bytes.len());
+        sorted_section.extend_from_slice(&(sorted_entries_bytes.len() as u32).to_le_bytes());
+        sorted_section.extend_from_slice(&sorted_hash.to_le_bytes());
+        sorted_section.extend_from_slice(&sorted_entries_bytes);
+
+        let update_offset = align_up(sorted_offset + sorted_section.len(), 4096);
+        let update_data_size = self.update_pages.len() * KMT_V8_UPDATE_PAGE_SIZE;
+        let total_update_size = update_data_size.max(KMT_V8_MIN_UPDATE_SIZE);
+        let total_size = update_offset + total_update_size;
 
         let mut out = vec![0u8; total_size];
-        out[0..KMT_V8_OUTER_HEADER_SIZE].copy_from_slice(&outer_header.to_bytes());
-        out[inner_start..inner_end].copy_from_slice(&inner_data);
+        out[..KMT_V8_OUTER_HEADER_SIZE].copy_from_slice(&outer_header.to_bytes());
+        out[KMT_V8_OUTER_HEADER_SIZE..inner_end].copy_from_slice(&inner_header_bytes);
+        out[sorted_offset..sorted_offset + sorted_section.len()].copy_from_slice(&sorted_section);
         for (i, page) in self.update_pages.iter().enumerate() {
-            let page_offset = update_start + i * KMT_V8_UPDATE_PAGE_SIZE;
+            let page_offset = update_offset + i * KMT_V8_UPDATE_PAGE_SIZE;
             out[page_offset..page_offset + KMT_V8_UPDATE_PAGE_SIZE]
                 .copy_from_slice(&page.to_bytes());
         }
@@ -819,21 +926,78 @@ mod tests {
 
         let bytes = file.to_bytes();
 
-        // Inner header starts at 16-byte boundary
-        let inner_start = align_up(KMT_V8_OUTER_HEADER_SIZE, KMT_V8_INNER_ALIGNMENT);
-        assert_eq!(inner_start % KMT_V8_INNER_ALIGNMENT, 0);
-
-        // Outer header says where inner data is
+        // Outer header is 8 bytes; inner header follows immediately.
+        let inner_start = KMT_V8_OUTER_HEADER_SIZE;
         let outer = KmtV8OuterHeader::parse(&bytes).expect("outer");
-        let inner_end = inner_start + outer.data_length as usize;
+        let header_end = inner_start + outer.data_length as usize;
 
-        // Update section starts at 4096-byte boundary
-        let update_start = align_up(inner_end, KMT_V8_UPDATE_ALIGNMENT);
+        // Sorted section starts at a 16-byte boundary from file start.
+        let sorted_offset = align_up(header_end, 16);
+        assert_eq!(sorted_offset % KMT_V8_INNER_ALIGNMENT, 0);
+        let entry_count = u32::from_le_bytes(
+            bytes[sorted_offset..sorted_offset + 4]
+                .try_into()
+                .expect("count bytes"),
+        ) as usize;
+        let sorted_size = entry_count + 8;
+
+        // Update section starts at 4096-byte boundary.
+        let update_start = align_up(sorted_offset + sorted_size, KMT_V8_UPDATE_ALIGNMENT);
         assert_eq!(update_start % KMT_V8_UPDATE_ALIGNMENT, 0);
 
         // Verify update data is at that offset
         assert!(update_start + KMT_V8_UPDATE_PAGE_SIZE <= bytes.len());
-        let page = KmtV8UpdatePage::from_bytes(&bytes[update_start..]).expect("update page");
+        let page = KmtV8UpdatePage::from_bytes(&bytes[update_start..])
+            .expect("update page parse should succeed")
+            .expect("update page should be present");
         assert_eq!(page.entries()[0].ekey, [0x50; 16]);
+    }
+
+    #[test]
+    fn test_kmt_v8_empty_file_roundtrip() {
+        let inner_header = make_inner_header();
+        let file = KmtV8File {
+            outer_header: KmtV8OuterHeader {
+                data_length: 0,
+                hash: 0,
+            },
+            inner_header,
+            sorted_entries: vec![],
+            update_pages: vec![],
+        };
+
+        let bytes = file.to_bytes();
+        let parsed = KmtV8File::parse(&bytes).expect("empty file should parse");
+
+        assert_eq!(parsed.sorted_entries.len(), 0);
+        assert_eq!(parsed.update_pages.len(), 0);
+        assert_eq!(parsed.inner_header, file.inner_header);
+        // The update area is padded to the documented minimum size.
+        assert!(bytes.len() >= KMT_V8_MIN_UPDATE_SIZE);
+    }
+
+    #[test]
+    fn test_kmt_v8_parse_for_bucket_rejects_mismatch() {
+        let mut inner_header = make_inner_header();
+        inner_header.bucket_index = 3;
+        let file = KmtV8File {
+            outer_header: KmtV8OuterHeader {
+                data_length: 0,
+                hash: 0,
+            },
+            inner_header,
+            sorted_entries: vec![make_sorted_entry(0x10)],
+            update_pages: vec![],
+        };
+
+        let bytes = file.to_bytes();
+        assert!(
+            KmtV8File::parse_for_bucket(&bytes, 3).is_ok(),
+            "matching bucket should parse"
+        );
+        assert!(
+            KmtV8File::parse_for_bucket(&bytes, 4).is_err(),
+            "mismatched bucket must be rejected"
+        );
     }
 }

@@ -105,5 +105,9 @@ required-features = ["local-install"]
 name = "extract_by_content_key"
 required-features = ["local-install"]
 
+[[example]]
+name = "validate_indices"
+required-features = ["local-install"]
+
 [lints]
 workspace = true

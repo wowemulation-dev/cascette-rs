@@ -213,6 +213,18 @@ impl ArchiveManager {
         if data.len() >= LOCAL_HEADER_SIZE + 4
             && &data[LOCAL_HEADER_SIZE..LOCAL_HEADER_SIZE + 4] == b"BLTE"
         {
+            let header = LocalHeader::from_bytes(&data[..LOCAL_HEADER_SIZE])
+                .ok_or_else(|| StorageError::Archive("Truncated local header".to_string()))?;
+            let global_offset = u64::from(archive_id)
+                .checked_mul(SEGMENT_SIZE)
+                .and_then(|base| base.checked_add(u64::from(offset)))
+                .and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| StorageError::Archive("Local header offset overflow".to_string()))?;
+            if !header.validate_checksums(global_offset) {
+                return Err(StorageError::Archive(format!(
+                    "Local header checksum mismatch at archive {archive_id} offset 0x{offset:X}"
+                )));
+            }
             // Agent-format archive entry: skip local header, decompress BLTE
             Self::decompress_blte_with_formats(&data[LOCAL_HEADER_SIZE..])
         } else if data.len() >= 4 && &data[0..4] == b"BLTE" {
@@ -631,7 +643,17 @@ impl ArchiveManager {
         if data.len() >= LOCAL_HEADER_SIZE + 4
             && &data[LOCAL_HEADER_SIZE..LOCAL_HEADER_SIZE + 4] == b"BLTE"
         {
-            return Ok(true);
+            let Some(header) = LocalHeader::from_bytes(&data[..LOCAL_HEADER_SIZE]) else {
+                return Ok(false);
+            };
+            let Some(global_offset) = u64::from(archive_id)
+                .checked_mul(SEGMENT_SIZE)
+                .and_then(|base| base.checked_add(u64::from(offset)))
+                .and_then(|value| usize::try_from(value).ok())
+            else {
+                return Ok(false);
+            };
+            return Ok(header.validate_checksums(global_offset));
         }
 
         // Case 2: Direct BLTE (no local header).
