@@ -4,9 +4,12 @@
 //! product subdirectories (e.g., `_classic_era_/`). Path normalization
 //! handles mixed-case directory names from the install manifest.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::sync::Mutex;
 
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
@@ -162,6 +165,8 @@ impl ExtractPipeline {
 pub struct PathNormalizer {
     /// Maps a lowercased directory path (`utils/blizzard error.app/contents`)
     /// to the first casing seen for it (`Utils/Blizzard Error.app/Contents`).
+    /// Only used on case-sensitive platforms; Windows skips casing entirely.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     dir_case: Arc<Mutex<HashMap<String, String>>>,
 }
 
