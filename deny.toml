@@ -24,13 +24,9 @@ ignore = [
     # This is a read-only verification operation, not key generation.
     # Timing attacks require network observability which is not a concern here.
     "RUSTSEC-2023-0071",
-    # RUSTSEC-2025-0134: rustls-pemfile deprecated in favor of rustls-pki-types
-    # Pulled in by axum-server 0.7.x. Not a security issue, just a deprecation.
-    # Will be resolved when axum-server updates its dependency.
-    "RUSTSEC-2025-0134",
-    # RUSTSEC-2024-0436: paste crate no longer maintained.
-    # Pulled in by turso_core. No upgrade path available upstream.
-    "RUSTSEC-2024-0436",
+    # RUSTSEC-2026-0543: chrono is unmaintained; no safe upgrade exists.
+    # Cascette-agent uses chrono for timestamps; turso pulls it in transitively.
+    "RUSTSEC-2026-0543",
 ]
 
 # License compliance
