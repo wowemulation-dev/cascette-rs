@@ -234,6 +234,11 @@ jobs:
       - name: Test no default features (changed crates)
         run: cargo nextest run --profile ci --no-default-features ${{ steps.test-scope.outputs.test_args }}
 
+      # Test all features (covers tls, streaming, metrics, tracing, local-install)
+      - name: Test all features (changed crates)
+        if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable'
+        run: cargo nextest run --profile ci --all-features ${{ steps.test-scope.outputs.test_args }}
+
       # Test each changed crate individually (only on stable Linux)
       - name: Test individual changed crates
         if: matrix.os == 'ubuntu-latest' && matrix.rust == 'stable' && needs.changed-files.outputs.crates_changed != ''
@@ -278,6 +283,8 @@ jobs:
         run: |
           cargo check --target wasm32-unknown-unknown -p cascette-crypto
           cargo check --target wasm32-unknown-unknown -p cascette-formats
+          cargo check --target wasm32-unknown-unknown -p cascette-cache
+          cargo check --target wasm32-unknown-unknown -p cascette-protocol
 
   # Documentation build - runs in parallel
   docs:
