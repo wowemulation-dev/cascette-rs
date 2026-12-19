@@ -21,7 +21,7 @@ use crate::server::router::{AppState, ProductDownloadConfig};
 pub struct AgentInfoResponse {
     /// Agent version string.
     pub agent_version: String,
-    /// Authorization token (placeholder for compatibility).
+    /// Per-process authorization token for launcher communication.
     pub authorization: String,
     /// Whether the agent allows commands.
     pub allow_commands: bool,
@@ -60,7 +60,7 @@ pub async fn get_agent_info(State(state): State<Arc<AppState>>) -> Json<AgentInf
 
     Json(AgentInfoResponse {
         agent_version: state.agent_version.clone(),
-        authorization: String::new(),
+        authorization: state.authorization_token.clone(),
         allow_commands: state.config.allowcommands,
         port: state.bound_port.load(Ordering::Relaxed),
         uptime_seconds: uptime,

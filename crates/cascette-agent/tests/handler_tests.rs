@@ -44,7 +44,11 @@ async fn test_get_agent_info() {
     assert_eq!(resp.status(), StatusCode::OK);
     let json = body_json(resp).await;
     assert!(json["agent_version"].is_string());
-    assert!(json.get("authorization").is_some());
+    assert!(
+        json["authorization"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty())
+    );
     assert!(json["port"].is_number());
     assert!(json["uptime_seconds"].is_number());
 }
@@ -501,4 +505,65 @@ async fn test_cors_external_rejected() {
         !resp.headers().contains_key("access-control-allow-origin"),
         "external origin should NOT get CORS header"
     );
+}
+
+#[tokio::test]
+async fn test_cors_localhost_lookalike_rejected() {
+    let state = common::test_app_state().await;
+    let router = common::test_router(state);
+
+    for origin in [
+        "http://localhost.attacker.example",
+        "http://127.0.0.1.attacker.example",
+        "http://evil-localhost.example",
+    ] {
+        let req = Request::builder()
+            .uri("/health")
+            .header("origin", origin)
+            .body(Body::empty())
+            .unwrap();
+        let resp = router.clone().oneshot(req).await.unwrap();
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            !resp.headers().contains_key("access-control-allow-origin"),
+            "lookalike origin {origin} must not get CORS header"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_host_header_rejects_non_loopback() {
+    let state = common::test_app_state().await;
+    let router = common::test_router(state);
+
+    let req = Request::builder()
+        .uri("/health")
+        .header("host", "attacker.example:1120")
+        .body(Body::empty())
+        .unwrap();
+    let resp = router.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let req = Request::builder()
+        .uri("/health")
+        .header("host", "localhost:1120")
+        .body(Body::empty())
+        .unwrap();
+    let resp = router.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_admin_command_requires_allowcommands_flag() {
+    let state = common::test_app_state().await;
+    let router = common::test_router(state);
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/admin_command")
+        .body(Body::empty())
+        .unwrap();
+    let resp = router.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }

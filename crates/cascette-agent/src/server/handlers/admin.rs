@@ -5,15 +5,15 @@
 //! POST /createshortcut -- desktop shortcut creation (Windows-specific).
 //!
 //! - `/admin_command` is registered only when the `allowcommands` flag is set.
-//! - `/admin` is registered only when an admin session flag is set.
-//! - `/gce_state` is registered unconditionally; hardcodes product `"battle.net"`
-//!   and dispatches an internal fetch request for telemetry. Has no user-visible
-//!   response body.
-//! - `/createshortcut` is registered unconditionally; Windows-specific shortcut
-//!   creation with no meaningful behavior on Linux/macOS.
+//! - `/admin` is registered for wire compatibility and returns an empty object.
+//! - `/gce_state` is registered for wire compatibility and returns an empty
+//!   object. No telemetry is dispatched.
+//! - `/createshortcut` is registered for wire compatibility. No shortcut is
+//!   created on any platform.
 //!
-//! All four handlers return HTTP 200 with an empty JSON object for wire
-//! compatibility — callers do not parse the response body for these endpoints.
+//! All four handlers are compatibility stubs. They return HTTP 200 with an
+//! empty JSON object; callers do not parse the response body for these
+//! endpoints, and no side effects are performed.
 
 use axum::Json;
 use axum::http::StatusCode;
@@ -29,8 +29,8 @@ pub async fn post_admin() -> impl IntoResponse {
 
 /// POST /admin_command -- admin command dispatch.
 ///
-/// Registered only when the `--allowcommands` flag is set.
-/// Returns 200 for wire compatibility.
+/// Registered only when the `--allowcommands` flag is set. Compatibility
+/// stub that returns 200 and performs no command execution.
 pub async fn post_admin_command() -> impl IntoResponse {
     (StatusCode::OK, Json(serde_json::json!({})))
 }
@@ -38,8 +38,7 @@ pub async fn post_admin_command() -> impl IntoResponse {
 /// GET /gce_state -- Game Client Events state.
 /// POST /gce_state -- set GCE state.
 ///
-/// Hardcodes product `"battle.net"` and dispatches an internal fetch request.
-/// The response body is not used by callers. Returns 200.
+/// Compatibility stub; no telemetry is dispatched. Returns 200.
 pub async fn get_gce_state() -> impl IntoResponse {
     (StatusCode::OK, Json(serde_json::json!({})))
 }
@@ -51,8 +50,7 @@ pub async fn post_gce_state() -> impl IntoResponse {
 
 /// POST /createshortcut -- desktop shortcut creation.
 ///
-/// Windows-specific. Creates a desktop shortcut for the given product.
-/// No-op on Linux/macOS. Returns 200.
+/// Compatibility stub; no shortcut is created on any platform. Returns 200.
 pub async fn post_createshortcut() -> impl IntoResponse {
     (StatusCode::OK, Json(serde_json::json!({})))
 }

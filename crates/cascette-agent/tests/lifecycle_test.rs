@@ -1,8 +1,7 @@
 //! Full operation lifecycle test (Tier 3).
 //!
 //! Exercises the complete request-to-executor path: HTTP handler -> queue ->
-//! OperationRunner -> executor -> Ribbit mock. Marked `#[ignore]` so it does
-//! not run in default `cargo test` (use `cargo test -- --ignored`).
+//! OperationRunner -> executor -> Ribbit mock.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -16,6 +15,7 @@ use wiremock::matchers::{method, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use cascette_agent::executor::OperationRunner;
+use cascette_agent::models::product::ProductStatus;
 
 /// Canned versions BPSV response (STRING types for `as_string()` compatibility).
 const VERSIONS_BPSV: &str = "Region!STRING:0|BuildConfig!STRING:0|CDNConfig!STRING:0|VersionsName!STRING:0|BuildId!STRING:0\nus|aabbccdd00112233aabbccdd00112233|eeff00112233445566778899aabbccdd|1.15.5.99999|99999\n";
@@ -36,7 +36,6 @@ const CDNS_BPSV: &str = "Name!STRING:0|Path!STRING:0|Hosts!STRING:0|ConfigPath!S
 /// - Failure is captured in ErrorInfo and stored
 /// - Product status resets appropriately
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires dedicated runner; use cargo test -- --ignored"]
 async fn test_install_lifecycle() {
     let mock_server = MockServer::start().await;
 
@@ -61,8 +60,10 @@ async fn test_install_lifecycle() {
         .mount(&mock_server)
         .await;
 
-    // Build state with mock Ribbit
+    // Build state with mock Ribbit and register the product (install requires
+    // the product to exist in the registry first).
     let state = common::test_app_state_with_mock(&mock_server.uri()).await;
+    common::seed_product(&state, "test_product", ProductStatus::Available).await;
 
     // Bind router to ephemeral port
     let router = common::test_router(Arc::clone(&state));

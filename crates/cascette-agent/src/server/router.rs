@@ -10,6 +10,10 @@ use std::sync::atomic::AtomicU16;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::Request;
+use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -96,6 +100,8 @@ pub struct AppState {
     /// CDN / version-service / config override state.
     /// GET /agent/override reads; POST /agent/override writes.
     pub override_config: Arc<tokio::sync::RwLock<handlers::override_config::OverrideConfig>>,
+    /// Per-process authorization token returned by GET /agent.
+    pub authorization_token: String,
 }
 
 impl AppState {
@@ -146,26 +152,96 @@ impl AppState {
             override_config: Arc::new(tokio::sync::RwLock::new(
                 handlers::override_config::OverrideConfig::default(),
             )),
+            authorization_token: uuid::Uuid::new_v4().to_string(),
         })
     }
+}
+
+/// Check whether a parsed URL host is a loopback hostname or address.
+fn is_loopback_host(host: &url::Host<&str>) -> bool {
+    match host {
+        url::Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+    }
+}
+
+/// Check whether an Origin header value is a loopback origin.
+///
+/// Parsing the full URL prevents substring-style bypasses such as
+/// `http://localhost.attacker.example`.
+fn is_local_origin(origin: &str) -> bool {
+    let Ok(url) = url::Url::parse(origin) else {
+        return false;
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    if url.username() != "" || url.password().is_some() {
+        return false;
+    }
+    url.host().as_ref().is_some_and(is_loopback_host)
+}
+
+/// Check whether a Host header value names a loopback host (optional port).
+fn is_local_host(host: &str) -> bool {
+    let Ok(url) = url::Url::parse(&format!("http://{host}")) else {
+        return false;
+    };
+    if url.path() != "/" || url.query().is_some() || url.username() != "" {
+        return false;
+    }
+    url.host().as_ref().is_some_and(is_loopback_host)
+}
+
+/// Reject requests with a non-loopback Host header when bound to loopback.
+///
+/// This blocks DNS-rebinding attacks against the local agent API. A missing
+/// Host header is allowed because HTTP/2 and test harnesses may omit it.
+async fn validate_host_header(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let bind_is_loopback = state
+        .config
+        .bind_addr
+        .parse::<std::net::IpAddr>()
+        .map_or_else(
+            |_| state.config.bind_addr.eq_ignore_ascii_case("localhost"),
+            |ip| ip.is_loopback(),
+        );
+
+    if bind_is_loopback
+        && let Some(host) = request
+            .headers()
+            .get(axum::http::header::HOST)
+            .and_then(|v| v.to_str().ok())
+        && !is_local_host(host)
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({"error": "invalid host"})),
+        )
+            .into_response();
+    }
+
+    next.run(request).await
 }
 
 /// Create the full Axum router with all agent endpoints.
 pub fn create_router(state: Arc<AppState>) -> Router {
     let timeout = Duration::from_secs(30);
 
-    // CORS restricted to localhost (agent is a local service)
+    // CORS restricted to loopback origins (agent is a local service)
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::AllowOrigin::predicate(|origin, _req| {
-            origin
-                .to_str()
-                .map(|s| s.contains("localhost") || s.contains("127.0.0.1"))
-                .unwrap_or(false)
+            origin.to_str().map(is_local_origin).unwrap_or(false)
         }))
         .allow_methods(tower_http::cors::Any)
         .allow_headers(tower_http::cors::Any);
 
-    Router::new()
+    let mut router = Router::new()
         // Real agent endpoints
         .route(
             "/agent",
@@ -292,10 +368,6 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             "/createshortcut",
             axum::routing::post(handlers::admin::post_createshortcut),
         )
-        .route(
-            "/admin_command",
-            axum::routing::post(handlers::admin::post_admin_command),
-        )
         .route("/admin", axum::routing::post(handlers::admin::post_admin))
         .route(
             "/register",
@@ -320,10 +392,25 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             "/extract/{product}",
             axum::routing::post(handlers::extract::post_extract)
                 .get(handlers::progress::get_progress),
-        )
+        );
+
+    if state.config.allowcommands {
+        router = router.route(
+            "/admin_command",
+            axum::routing::post(handlers::admin::post_admin_command),
+        );
+    }
+
+    let middleware_state = Arc::clone(&state);
+
+    router
         // Middleware
         .layer(TraceLayer::new_for_http())
         .layer(cors)
+        .layer(middleware::from_fn_with_state(
+            middleware_state,
+            validate_host_header,
+        ))
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             axum::http::StatusCode::REQUEST_TIMEOUT,
             timeout,

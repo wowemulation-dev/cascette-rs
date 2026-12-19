@@ -1,5 +1,8 @@
 //! Database initialization, schema creation, and migrations.
 
+use std::sync::Arc;
+
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use turso::Connection;
 
 use crate::error::AgentResult;
@@ -7,10 +10,14 @@ use crate::error::AgentResult;
 /// Current schema version.
 pub const SCHEMA_VERSION: i64 = 8;
 
-/// Database handle wrapping a turso connection.
+/// Database handle wrapping a serialized turso connection.
+///
+/// `turso::Connection` clones share one underlying connection and concurrent
+/// operations on it can corrupt transaction state. The mutex serializes access
+/// across HTTP handlers and background executors.
 #[derive(Debug, Clone)]
 pub struct Database {
-    conn: Connection,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl Database {
@@ -34,7 +41,9 @@ impl Database {
             crate::error::AgentError::InvalidConfig(format!("database connect: {e}"))
         })?;
 
-        let database = Self { conn };
+        let database = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
         database.migrate().await?;
         Ok(database)
     }
@@ -53,21 +62,28 @@ impl Database {
             crate::error::AgentError::InvalidConfig(format!("database connect: {e}"))
         })?;
 
-        let database = Self { conn };
+        let database = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
         database.migrate().await?;
         Ok(database)
     }
 
-    /// Get a reference to the underlying connection.
-    #[must_use]
-    pub fn conn(&self) -> &Connection {
-        &self.conn
+    /// Lock and return the underlying connection.
+    ///
+    /// Callers must hold the returned guard for the full duration of a query
+    /// or transaction.
+    pub async fn conn(&self) -> OwnedMutexGuard<Connection> {
+        self.conn.clone().lock_owned().await
     }
 
     async fn migrate(&self) -> AgentResult<()> {
-        let _ = self.conn.query("PRAGMA journal_mode = WAL", ()).await?;
-        let _ = self.conn.query("PRAGMA synchronous = NORMAL", ()).await?;
-        let _ = self.conn.query("PRAGMA foreign_keys = ON", ()).await?;
+        {
+            let conn = self.conn().await;
+            let _ = conn.query("PRAGMA journal_mode = WAL", ()).await?;
+            let _ = conn.query("PRAGMA synchronous = NORMAL", ()).await?;
+            let _ = conn.query("PRAGMA foreign_keys = ON", ()).await?;
+        }
 
         self.create_schema().await?;
         self.migrate_v1_to_v2().await?;
@@ -90,54 +106,51 @@ impl Database {
     /// Also resets corresponding product statuses so the install executor's
     /// `transition_to(Installing)` call succeeds on resume.
     async fn reset_inflight_operations(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         // Reset in-flight operations back to queued.
-        self.conn
-            .execute(
-                "UPDATE operations
+        conn.execute(
+            "UPDATE operations
                  SET state = 'queued', updated_at = CURRENT_TIMESTAMP
                  WHERE state IN ('initializing', 'downloading', 'verifying')",
-                (),
-            )
-            .await?;
+            (),
+        )
+        .await?;
 
         // Reset products whose status reflects an interrupted operation.
         // Installing -> Available so the install executor can re-enter the
         // Installing state on resume. Updating -> Installed for the same reason.
         // Unconditional: any product left in a transient status after the
         // operation reset above is safe to roll back.
-        self.conn
-            .execute(
-                "UPDATE products
+        conn.execute(
+            "UPDATE products
                  SET status = 'available', updated_at = CURRENT_TIMESTAMP
                  WHERE status = 'installing'",
-                (),
-            )
-            .await?;
-        self.conn
-            .execute(
-                "UPDATE products
+            (),
+        )
+        .await?;
+        conn.execute(
+            "UPDATE products
                  SET status = 'installed', updated_at = CURRENT_TIMESTAMP
                  WHERE status = 'updating'",
-                (),
-            )
-            .await?;
+            (),
+        )
+        .await?;
         Ok(())
     }
 
     async fn create_schema(&self) -> AgentResult<()> {
-        self.conn
-            .execute(
-                "CREATE TABLE IF NOT EXISTS schema_version (
+        let conn = self.conn().await;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_version (
                     version INTEGER PRIMARY KEY,
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP
                 )",
-                (),
-            )
-            .await?;
+            (),
+        )
+        .await?;
 
-        self.conn
-            .execute(
-                "CREATE TABLE IF NOT EXISTS products (
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS products (
                     product_code TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'available',
@@ -163,13 +176,12 @@ impl Database {
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )",
-                (),
-            )
-            .await?;
+            (),
+        )
+        .await?;
 
-        self.conn
-            .execute(
-                "CREATE TABLE IF NOT EXISTS operations (
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS operations (
                     operation_id TEXT PRIMARY KEY,
                     product_code TEXT NOT NULL REFERENCES products(product_code),
                     operation_type TEXT NOT NULL,
@@ -184,30 +196,27 @@ impl Database {
                     started_at TEXT,
                     completed_at TEXT
                 )",
-                (),
-            )
-            .await?;
+            (),
+        )
+        .await?;
 
-        self.conn
-            .execute(
-                "CREATE INDEX IF NOT EXISTS idx_operations_product ON operations(product_code)",
-                (),
-            )
-            .await?;
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_operations_product ON operations(product_code)",
+            (),
+        )
+        .await?;
 
-        self.conn
-            .execute(
-                "CREATE INDEX IF NOT EXISTS idx_operations_state ON operations(state)",
-                (),
-            )
-            .await?;
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_operations_state ON operations(state)",
+            (),
+        )
+        .await?;
 
-        self.conn
-            .execute(
-                "INSERT OR REPLACE INTO schema_version (version) VALUES (?1)",
-                turso::params![SCHEMA_VERSION],
-            )
-            .await?;
+        conn.execute(
+            "INSERT OR REPLACE INTO schema_version (version) VALUES (?1)",
+            turso::params![SCHEMA_VERSION],
+        )
+        .await?;
 
         Ok(())
     }
@@ -217,11 +226,12 @@ impl Database {
     /// Uses `ALTER TABLE ... ADD COLUMN` which is a no-op if the column
     /// already exists (covered by the IF NOT EXISTS in fresh schemas).
     async fn migrate_v1_to_v2(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         // SQLite ignores ADD COLUMN if the column already exists when using
         // a check first. We just attempt the alter and ignore "duplicate column" errors.
         for col in &["patch_url TEXT", "protocol TEXT"] {
             let sql = format!("ALTER TABLE products ADD COLUMN {col}");
-            if let Err(e) = self.conn.execute(&sql, ()).await {
+            if let Err(e) = conn.execute(&sql, ()).await {
                 let msg = e.to_string();
                 if !msg.contains("duplicate column") {
                     return Err(crate::error::AgentError::Database(e));
@@ -233,9 +243,10 @@ impl Database {
 
     /// Migrate from schema v2 to v3: add build_config and cdn_config columns.
     async fn migrate_v2_to_v3(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         for col in &["build_config TEXT", "cdn_config TEXT"] {
             let sql = format!("ALTER TABLE products ADD COLUMN {col}");
-            if let Err(e) = self.conn.execute(&sql, ()).await {
+            if let Err(e) = conn.execute(&sql, ()).await {
                 let msg = e.to_string();
                 if !msg.contains("duplicate column") {
                     return Err(crate::error::AgentError::Database(e));
@@ -247,9 +258,10 @@ impl Database {
 
     /// Migrate from schema v3 to v4: add subfolder and patch_region_hint columns.
     async fn migrate_v3_to_v4(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         for col in &["subfolder TEXT", "patch_region_hint TEXT"] {
             let sql = format!("ALTER TABLE products ADD COLUMN {col}");
-            if let Err(e) = self.conn.execute(&sql, ()).await {
+            if let Err(e) = conn.execute(&sql, ()).await {
                 let msg = e.to_string();
                 if !msg.contains("duplicate column") {
                     return Err(crate::error::AgentError::Database(e));
@@ -265,18 +277,18 @@ impl Database {
     /// download_limit, paused) is stored separately from the product registry.
     /// We model this as a separate table rather than widening the products table.
     async fn migrate_v4_to_v5(&self) -> AgentResult<()> {
-        self.conn
-            .execute(
-                "CREATE TABLE IF NOT EXISTS product_download_config (
+        let conn = self.conn().await;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS product_download_config (
                     product_code TEXT PRIMARY KEY REFERENCES products(product_code),
                     background_download INTEGER NOT NULL DEFAULT 0,
                     priority INTEGER NOT NULL DEFAULT 700,
                     download_limit INTEGER NOT NULL DEFAULT 0,
                     paused INTEGER NOT NULL DEFAULT 0
                 )",
-                (),
-            )
-            .await?;
+            (),
+        )
+        .await?;
         Ok(())
     }
 
@@ -286,9 +298,10 @@ impl Database {
     /// `POST /agent/{product}` override endpoint and propagate to
     /// `.product.db` and `.build.info` tag strings.
     async fn migrate_v5_to_v6(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         for col in &["account_country TEXT", "geo_ip_country TEXT"] {
             let sql = format!("ALTER TABLE products ADD COLUMN {col}");
-            if let Err(e) = self.conn.execute(&sql, ()).await {
+            if let Err(e) = conn.execute(&sql, ()).await {
                 let msg = e.to_string();
                 if !msg.contains("duplicate column") {
                     return Err(crate::error::AgentError::Database(e));
@@ -304,8 +317,9 @@ impl Database {
     /// Used to resolve `launcher_install_info` for concurrent launcher
     /// binary installation.
     async fn migrate_v6_to_v7(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         let sql = "ALTER TABLE products ADD COLUMN product_config_hash TEXT";
-        if let Err(e) = self.conn.execute(sql, ()).await {
+        if let Err(e) = conn.execute(sql, ()).await {
             let msg = e.to_string();
             if !msg.contains("duplicate column") {
                 return Err(crate::error::AgentError::Database(e));
@@ -321,9 +335,10 @@ impl Database {
     /// with NULL values fall back to "Windows" / "x86_64" at the config
     /// builder layer.
     async fn migrate_v7_to_v8(&self) -> AgentResult<()> {
+        let conn = self.conn().await;
         for col in &["platform TEXT", "architecture TEXT"] {
             let sql = format!("ALTER TABLE products ADD COLUMN {col}");
-            if let Err(e) = self.conn.execute(&sql, ()).await {
+            if let Err(e) = conn.execute(&sql, ()).await {
                 let msg = e.to_string();
                 if !msg.contains("duplicate column") {
                     return Err(crate::error::AgentError::Database(e));
@@ -343,8 +358,8 @@ mod tests {
     async fn test_open_memory() {
         let db = Database::open_memory().await.unwrap();
         // Verify schema version
-        let mut rows = db
-            .conn()
+        let conn = db.conn().await;
+        let mut rows = conn
             .query("SELECT MAX(version) FROM schema_version", ())
             .await
             .unwrap();
@@ -357,8 +372,8 @@ mod tests {
     async fn test_schema_idempotent() {
         let db = Database::open_memory().await.unwrap();
         // Tables should exist
-        let mut rows = db
-            .conn()
+        let conn = db.conn().await;
+        let mut rows = conn
             .query("SELECT COUNT(*) FROM products", ())
             .await
             .unwrap();
@@ -370,7 +385,8 @@ mod tests {
     #[tokio::test]
     async fn test_foreign_keys_enabled() {
         let db = Database::open_memory().await.unwrap();
-        let mut rows = db.conn().query("PRAGMA foreign_keys", ()).await.unwrap();
+        let conn = db.conn().await;
+        let mut rows = conn.query("PRAGMA foreign_keys", ()).await.unwrap();
         let row = rows.next().await.unwrap().unwrap();
         let fk: i64 = row.get(0).unwrap();
         assert_eq!(fk, 1);

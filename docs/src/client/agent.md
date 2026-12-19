@@ -26,14 +26,16 @@ fallback ports 6881-6883 if 1120 is unavailable.
 GET /agent
 ```
 
-Returns agent metadata and an authorization token for launcher communication.
+Returns agent metadata and a per-process authorization token for launcher
+communication. The token is generated at startup; HTTP handlers do not require
+or verify it.
 
 **Response:**
 
 ```json
 {
   "agent_version": "0.2.0",
-  "authorization": "...",
+  "authorization": "550e8400-e29b-41d4-a716-446655440000",
   "allow_commands": false,
   "port": 1120,
   "uptime_seconds": 3600
@@ -121,6 +123,26 @@ GET /metrics
 
 Cascette extension. Returns Prometheus text format metrics. Response content type
 is `text/plain`.
+
+## Local Access Controls
+
+The agent binds to `127.0.0.1` by default. When bound to a loopback address:
+
+- Requests with a non-loopback `Host` header are rejected with HTTP 403 to block
+  DNS-rebinding attempts.
+- CORS allows only exact `http` or `https` loopback origins (`localhost`,
+  `127.0.0.1`, `[::1]`). Origins such as `http://localhost.attacker.example`
+  do not receive CORS headers.
+- The `authorization` token returned by `GET /agent` is generated per process
+  and is not enforced by the HTTP handlers. Access control relies on the
+  loopback bind and the Host/CORS checks.
+
+Binding a non-loopback address disables the Host header restriction and exposes
+the API to the network. Add your own access control for that deployment.
+
+Compatibility stubs: `/admin`, `/admin_command` (registered only when
+`--allowcommands` is set), `/gce_state`, and `/createshortcut` return HTTP 200
+with `{}`. They perform no side effects.
 
 ## Product Endpoints
 
@@ -528,16 +550,18 @@ cascette-agent [OPTIONS]
 | Flag | Environment Variable | Default | Description |
 |------|---------------------|---------|-------------|
 | `--port` | `CASCETTE_AGENT_PORT` | 1120 | HTTP listen port |
-| `--db_path` | `CASCETTE_AGENT_DB_PATH` | platform default | SQLite database path |
+| `--db-path` | `CASCETTE_AGENT_DB_PATH` | platform default | SQLite database path |
 | `--locale` | `CASCETTE_AGENT_LOCALE` | `enUS` | Default locale |
-| `--bind_addr` | `CASCETTE_AGENT_BIND_ADDR` | `127.0.0.1` | Bind address |
+| `--bind-addr` | `CASCETTE_AGENT_BIND_ADDR` | `127.0.0.1` | Bind address |
 | `--loglevel` | `CASCETTE_AGENT_LOG_LEVEL` | `info` | Log level |
 | `--patchfreq` | `CASCETTE_AGENT_PATCH_FREQ` | `300` | Patch check interval (seconds) |
-| `--max_concurrent_operations` | `CASCETTE_AGENT_MAX_CONCURRENT` | `1` | Max concurrent operations |
-| `--request_timeout_secs` | `CASCETTE_AGENT_REQUEST_TIMEOUT` | `30` | HTTP request timeout |
-| `--version_server_url` | `CASCETTE_AGENT_VERSION_SERVER_URL` | - | Version server URL override |
+| `--max-concurrent-operations` | `CASCETTE_AGENT_MAX_CONCURRENT` | `1` | Max concurrent operations |
+| `--request-timeout-secs` | `CASCETTE_AGENT_REQUEST_TIMEOUT` | `30` | HTTP request timeout |
+| `--version-server-url` | `CASCETTE_AGENT_VERSION_SERVER_URL` | - | Version server URL override |
+| `--cdn-hosts` | `CASCETTE_AGENT_CDN_HOSTS` | - | Comma-separated CDN host overrides |
+| `--cdn-path-override` | `CASCETTE_AGENT_CDN_PATH` | - | CDN path override |
 | `--show` | - | `false` | Show agent window (Windows) |
-| `--allowcommands` | - | `false` | Allow API command execution |
+| `--allowcommands` | - | `false` | Register `/admin_command` endpoint |
 | `--skipupdate` | - | `false` | Skip self-update check |
 | `--session` | - | - | Session ID for launcher |
 
@@ -558,10 +582,14 @@ for:
 
 - Open source implementation
 - Supports community CDN mirrors
-- Cross-platform (Linux, macOS, Windows)
+- Linux tested in CI; macOS and Windows code paths compile but are not in the
+  test matrix
 - No Battle.net account required for public content
 - No protobuf product database (uses structured SQL tables)
-- No authorization/signature verification (local-only)
+- Admin compatibility endpoints (`/admin`, `/admin_command`, `/gce_state`,
+  `/createshortcut`) are no-op stubs
+- `authorization` token is generated but not enforced; rely on loopback binding
+  and Host/CORS checks
 - No Windows service management (planned)
 - No telemetry reporting
 

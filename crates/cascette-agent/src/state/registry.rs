@@ -29,9 +29,8 @@ impl ProductRegistry {
     ///
     /// Returns an error on database failure.
     pub async fn list(&self) -> AgentResult<Vec<Product>> {
-        let mut rows = self
-            .db
-            .conn()
+        let conn = self.db.conn().await;
+        let mut rows = conn
             .query(
                 "SELECT product_code, name, status, version, install_path,
                         size_bytes, region, locale, installation_mode,
@@ -64,9 +63,8 @@ impl ProductRegistry {
     /// Returns `ProductNotFound` if the product does not exist.
     pub async fn get(&self, product_code: &str) -> AgentResult<Product> {
         let normalized = product_code.to_ascii_lowercase();
-        let mut rows = self
-            .db
-            .conn()
+        let conn = self.db.conn().await;
+        let mut rows = conn
             .query(
                 "SELECT product_code, name, status, version, install_path,
                         size_bytes, region, locale, installation_mode,
@@ -97,11 +95,10 @@ impl ProductRegistry {
     ///
     /// Returns an error on database failure.
     pub async fn insert(&self, product: &Product) -> AgentResult<()> {
+        let conn = self.db.conn().await;
         let now = Utc::now().to_rfc3339();
         let normalized_code = product.product_code.to_ascii_lowercase();
-        self.db
-            .conn()
-            .execute(
+        conn.execute(
                 "INSERT INTO products (product_code, name, status, version, install_path,
                                        size_bytes, region, locale, installation_mode,
                                        is_update_available, available_version,
@@ -153,12 +150,11 @@ impl ProductRegistry {
     ///
     /// Returns an error on database failure.
     pub async fn update(&self, product: &Product) -> AgentResult<()> {
+        let conn = self.db.conn().await;
         let now = Utc::now().to_rfc3339();
         let normalized_code = product.product_code.to_ascii_lowercase();
-        self.db
-            .conn()
-            .execute(
-                "UPDATE products SET
+        conn.execute(
+            "UPDATE products SET
                     name = ?1, status = ?2, version = ?3, install_path = ?4,
                     size_bytes = ?5, region = ?6, locale = ?7, installation_mode = ?8,
                     is_update_available = ?9, available_version = ?10,
@@ -170,33 +166,33 @@ impl ProductRegistry {
                     platform = ?20, architecture = ?21,
                     updated_at = ?22
                  WHERE product_code = ?23",
-                turso::params![
-                    product.name.clone(),
-                    product.status.to_string(),
-                    product.version.clone(),
-                    product.install_path.clone(),
-                    product.size_bytes.map(u64::cast_signed),
-                    product.region.clone(),
-                    product.locale.clone(),
-                    product.installation_mode.map(|m| m.to_string()),
-                    i64::from(product.is_update_available),
-                    product.available_version.clone(),
-                    product.patch_url.clone(),
-                    product.protocol.clone(),
-                    product.build_config.clone(),
-                    product.cdn_config.clone(),
-                    product.subfolder.clone(),
-                    product.patch_region_hint.clone(),
-                    product.account_country.clone(),
-                    product.geo_ip_country.clone(),
-                    product.product_config_hash.clone(),
-                    product.platform.clone(),
-                    product.architecture.clone(),
-                    now,
-                    normalized_code
-                ],
-            )
-            .await?;
+            turso::params![
+                product.name.clone(),
+                product.status.to_string(),
+                product.version.clone(),
+                product.install_path.clone(),
+                product.size_bytes.map(u64::cast_signed),
+                product.region.clone(),
+                product.locale.clone(),
+                product.installation_mode.map(|m| m.to_string()),
+                i64::from(product.is_update_available),
+                product.available_version.clone(),
+                product.patch_url.clone(),
+                product.protocol.clone(),
+                product.build_config.clone(),
+                product.cdn_config.clone(),
+                product.subfolder.clone(),
+                product.patch_region_hint.clone(),
+                product.account_country.clone(),
+                product.geo_ip_country.clone(),
+                product.product_config_hash.clone(),
+                product.platform.clone(),
+                product.architecture.clone(),
+                now,
+                normalized_code
+            ],
+        )
+        .await?;
 
         debug!(product_code = %product.product_code, status = %product.status, "product updated");
         Ok(())
@@ -211,9 +207,8 @@ impl ProductRegistry {
     /// Returns an error on database failure.
     pub async fn exists(&self, product_code: &str) -> AgentResult<bool> {
         let normalized = product_code.to_ascii_lowercase();
-        let mut rows = self
-            .db
-            .conn()
+        let conn = self.db.conn().await;
+        let mut rows = conn
             .query(
                 "SELECT 1 FROM products WHERE product_code = ?1",
                 turso::params![normalized],
@@ -249,9 +244,8 @@ impl ProductRegistry {
     ///
     /// Returns an error on database failure.
     pub async fn find_by_install_path(&self, install_path: &str) -> AgentResult<Vec<Product>> {
-        let mut rows = self
-            .db
-            .conn()
+        let conn = self.db.conn().await;
+        let mut rows = conn
             .query(
                 "SELECT product_code, name, status, version, install_path,
                         size_bytes, region, locale, installation_mode,
@@ -285,10 +279,9 @@ impl ProductRegistry {
         config: &ProductDownloadConfig,
     ) -> AgentResult<()> {
         let normalized = product_code.to_ascii_lowercase();
-        self.db
-            .conn()
-            .execute(
-                "INSERT INTO product_download_config
+        let conn = self.db.conn().await;
+        conn.execute(
+            "INSERT INTO product_download_config
                     (product_code, background_download, priority, download_limit, paused)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(product_code) DO UPDATE SET
@@ -296,15 +289,15 @@ impl ProductRegistry {
                     priority = excluded.priority,
                     download_limit = excluded.download_limit,
                     paused = excluded.paused",
-                turso::params![
-                    normalized,
-                    i64::from(config.background_download),
-                    i64::from(config.priority),
-                    config.download_limit.cast_signed(),
-                    i64::from(config.paused)
-                ],
-            )
-            .await?;
+            turso::params![
+                normalized,
+                i64::from(config.background_download),
+                i64::from(config.priority),
+                config.download_limit.cast_signed(),
+                i64::from(config.paused)
+            ],
+        )
+        .await?;
 
         debug!(
             product_code,
@@ -326,9 +319,8 @@ impl ProductRegistry {
         product_code: &str,
     ) -> AgentResult<Option<ProductDownloadConfig>> {
         let normalized = product_code.to_ascii_lowercase();
-        let mut rows = self
-            .db
-            .conn()
+        let conn = self.db.conn().await;
+        let mut rows = conn
             .query(
                 "SELECT background_download, priority, download_limit, paused
                  FROM product_download_config WHERE product_code = ?1",
@@ -363,9 +355,8 @@ impl ProductRegistry {
     pub async fn list_download_configs(
         &self,
     ) -> AgentResult<HashMap<String, ProductDownloadConfig>> {
-        let mut rows = self
-            .db
-            .conn()
+        let conn = self.db.conn().await;
+        let mut rows = conn
             .query(
                 "SELECT product_code, background_download, priority, download_limit, paused
                  FROM product_download_config",
