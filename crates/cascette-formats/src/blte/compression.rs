@@ -1,6 +1,6 @@
 //! BLTE compression and decompression
 
-use super::chunk::CompressionMode;
+use super::chunk::{ChunkData, CompressionMode, validate_decompressed_data};
 use super::error::{BlteError, BlteResult};
 use crate::CascFormat;
 use cascette_crypto::TactKeyProvider;
@@ -12,7 +12,7 @@ use std::io::Read;
 /// Default LZ4 block size (2^14 = 16 KiB) for the bnl block framing.
 ///
 /// RE (Battle.net-Setup binary, verified in Ghidra 2026-08-18): the bnl LZ4
-/// stream header carries an exponent k with 1 KiB < 2^k <= 64 KiB; k = 14
+/// stream header carries an exponent k with 1 KiB <= 2^k <= 64 KiB; k = 14
 /// (16 KiB) matches the binary's own default bound estimate (n/255 + 16 + n
 /// computed for the 16 KiB ring buffers at DecoderZ +0x404b/+0x804b).
 const LZ4_DEFAULT_BLOCK_SIZE: usize = 0x4000;
@@ -32,12 +32,6 @@ const LZ4_HEADER_SIZE: usize = 10;
 /// compression bombs. WoW's largest individual files are typically under
 /// 100 MB, so 1 GB provides ample headroom while preventing abuse.
 pub const MAX_DECOMPRESSION_SIZE: usize = 1024 * 1024 * 1024;
-
-/// Maximum recursion depth for Frame (F) codec.
-///
-/// Only one level of recursion is supported. Deeper nesting is not observed
-/// in practice and is rejected to prevent stack overflow.
-const MAX_FRAME_DEPTH: usize = 1;
 
 /// Compress data using specified mode
 pub fn compress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>> {
@@ -60,7 +54,7 @@ pub fn compress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>>
             //   bytes 1-4  BE32 total compressed size (blocks only)
             //   bytes 5-8  BE32 total decompressed size
             //   byte 9     exponent k; block size = 2^k,
-            //              1 KiB < block <= 64 KiB
+            //              1 KiB <= block <= 64 KiB
             //
             // Non-final blocks decompress to exactly the block size (the
             // framing invariant the streaming core relies on); each block
@@ -115,51 +109,15 @@ pub fn compress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>>
     }
 }
 
-/// Decompress chunk data
-pub fn decompress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>> {
-    decompress_chunk_recursive(data, mode, 0)
-}
-
-/// Decompress chunk data with recursion depth tracking.
+/// Decompress chunk data.
 ///
-/// Frame (F) chunks contain a complete BLTE file as their payload. This
-/// function limits recursion to `MAX_FRAME_DEPTH` levels to prevent stack
-/// overflow from maliciously nested containers.
-fn decompress_chunk_recursive(
-    data: &[u8],
-    mode: CompressionMode,
-    depth: usize,
-) -> BlteResult<Vec<u8>> {
+/// Frame (F) chunks contain a complete BLTE file as their payload. Nested
+/// frames are expanded iteratively, so there is no artificial depth limit
+/// and no call-stack growth from deeply nested containers.
+pub fn decompress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>> {
     match mode {
         CompressionMode::None => Ok(data.to_vec()),
-        CompressionMode::ZLib => {
-            let mut decoder = ZlibDecoder::new(data);
-            let mut decompressed = Vec::new();
-
-            // Read in chunks to enforce size limit
-            let mut buffer = [0u8; 8192];
-            loop {
-                let bytes_read = decoder.read(&mut buffer).map_err(|e| {
-                    BlteError::CompressionError(format!("ZLib decompression failed: {e}"))
-                })?;
-
-                if bytes_read == 0 {
-                    break;
-                }
-
-                // Check size limit before extending
-                if decompressed.len() + bytes_read > MAX_DECOMPRESSION_SIZE {
-                    return Err(BlteError::CompressionError(format!(
-                        "Decompressed size exceeds limit of {} bytes",
-                        MAX_DECOMPRESSION_SIZE
-                    )));
-                }
-
-                decompressed.extend_from_slice(&buffer[..bytes_read]);
-            }
-
-            Ok(decompressed)
-        }
+        CompressionMode::ZLib => decompress_zlib(data),
         CompressionMode::LZ4 => decompress_lz4_bnl(data),
         CompressionMode::Encrypted => {
             // Encryption mode requires special handling via decrypt_chunk_with_keys
@@ -167,36 +125,144 @@ fn decompress_chunk_recursive(
                 "Use decrypt_chunk_with_keys for encrypted chunks".to_string(),
             ))
         }
-        CompressionMode::Frame => {
-            // Frame codec: chunk payload is a complete BLTE container.
-            // Parse the inner BLTE and decompress it, enforcing depth limit.
-            if depth >= MAX_FRAME_DEPTH {
-                return Err(BlteError::RecursionLimitExceeded {
-                    max_depth: MAX_FRAME_DEPTH,
-                });
-            }
+        CompressionMode::Frame => decompress_frame(data),
+    }
+}
 
-            let inner_blte = super::BlteFile::parse(data).map_err(|e| {
-                BlteError::CompressionError(format!("Failed to parse inner BLTE frame: {e}"))
-            })?;
+fn decompress_zlib(data: &[u8]) -> BlteResult<Vec<u8>> {
+    let mut decoder = ZlibDecoder::new(data);
+    let mut decompressed = Vec::new();
 
-            // Decompress all inner chunks with incremented depth
-            let mut result = Vec::new();
-            for (index, chunk) in inner_blte.chunks.iter().enumerate() {
-                let decompressed = decompress_chunk_recursive(&chunk.data, chunk.mode, depth + 1)?;
-                let _ = index;
-                result.extend_from_slice(&decompressed);
-            }
-            Ok(result)
+    // Read in chunks to enforce size limit
+    let mut buffer = [0u8; 8192];
+    loop {
+        let bytes_read = decoder
+            .read(&mut buffer)
+            .map_err(|e| BlteError::CompressionError(format!("ZLib decompression failed: {e}")))?;
+
+        if bytes_read == 0 {
+            break;
+        }
+
+        // Check size limit before extending
+        if decompressed.len() + bytes_read > MAX_DECOMPRESSION_SIZE {
+            return Err(BlteError::CompressionError(format!(
+                "Decompressed size exceeds limit of {} bytes",
+                MAX_DECOMPRESSION_SIZE
+            )));
+        }
+
+        decompressed.extend_from_slice(&buffer[..bytes_read]);
+    }
+
+    Ok(decompressed)
+}
+
+struct FrameAccumulator {
+    expected_size: Option<usize>,
+    expected_checksum: Option<[u8; 16]>,
+    output: Vec<u8>,
+}
+
+impl FrameAccumulator {
+    fn root() -> Self {
+        Self {
+            expected_size: None,
+            expected_checksum: None,
+            output: Vec::new(),
         }
     }
+
+    fn for_chunk(chunk: &ChunkData) -> Self {
+        Self {
+            expected_size: chunk.expected_decompressed_size(),
+            expected_checksum: chunk.expected_decompressed_checksum(),
+            output: Vec::new(),
+        }
+    }
+
+    fn append(&mut self, data: &[u8]) -> BlteResult<()> {
+        if self.output.len() + data.len() > MAX_DECOMPRESSION_SIZE {
+            return Err(BlteError::CompressionError(format!(
+                "Decompressed size exceeds limit of {MAX_DECOMPRESSION_SIZE} bytes"
+            )));
+        }
+        self.output.extend_from_slice(data);
+        Ok(())
+    }
+
+    fn finish(self) -> BlteResult<Vec<u8>> {
+        validate_decompressed_data(&self.output, self.expected_size, self.expected_checksum)?;
+        Ok(self.output)
+    }
+}
+
+/// Decode a Frame (F) payload iteratively without a nesting depth limit.
+fn decompress_frame(data: &[u8]) -> BlteResult<Vec<u8>> {
+    enum Work {
+        Chunk(ChunkData),
+        EndFrame,
+    }
+
+    let inner = super::BlteFile::parse(data).map_err(|e| {
+        BlteError::CompressionError(format!("Failed to parse inner BLTE frame: {e}"))
+    })?;
+
+    let mut accumulators = vec![FrameAccumulator::root()];
+    let mut work: Vec<Work> = inner.chunks.into_iter().rev().map(Work::Chunk).collect();
+
+    while let Some(item) = work.pop() {
+        match item {
+            Work::Chunk(chunk) => match chunk.mode {
+                CompressionMode::Frame => {
+                    let nested = super::BlteFile::parse(&chunk.data).map_err(|e| {
+                        BlteError::CompressionError(format!(
+                            "Failed to parse inner BLTE frame: {e}"
+                        ))
+                    })?;
+                    accumulators.push(FrameAccumulator::for_chunk(&chunk));
+                    work.push(Work::EndFrame);
+                    for inner_chunk in nested.chunks.into_iter().rev() {
+                        work.push(Work::Chunk(inner_chunk));
+                    }
+                }
+                CompressionMode::Encrypted => {
+                    return Err(BlteError::CompressionError(
+                        "Use decrypt_chunk_with_keys for encrypted chunks".to_string(),
+                    ));
+                }
+                _ => {
+                    let decompressed = chunk.decompress(0)?;
+                    accumulators
+                        .last_mut()
+                        .unwrap_or_else(|| unreachable!("root accumulator exists"))
+                        .append(&decompressed)?;
+                }
+            },
+            Work::EndFrame => {
+                let frame = accumulators
+                    .pop()
+                    .unwrap_or_else(|| unreachable!("frame accumulator exists"));
+                let decompressed = frame.finish()?;
+                accumulators
+                    .last_mut()
+                    .unwrap_or_else(|| unreachable!("root accumulator exists"))
+                    .append(&decompressed)?;
+            }
+        }
+    }
+
+    let root = accumulators
+        .pop()
+        .unwrap_or_else(|| unreachable!("root accumulator exists"));
+    root.finish()
 }
 
 /// Decompress a BLTE '4' payload using the bnl stream framing.
 ///
 /// RE (Battle.net-Setup binary, Ghidra 2026-08-18): the payload is a
 /// 10-byte header (format 0x01, BE32 compressed total, BE32 decompressed
-/// total, block-size exponent k with 1 KiB < 2^k <= 64 KiB) followed by
+/// total, block-size exponent k with 1 KiB <= 2^k <= 64 KiB) followed by
 /// back-to-back raw LZ4 blocks. Non-final blocks decompress to exactly the
 /// block size; the last block ends with a literal-only sequence at input
 /// end. Matches may reference the preceding 64 KiB of output.
@@ -233,10 +299,10 @@ fn decompress_lz4_bnl(data: &[u8]) -> BlteResult<Vec<u8>> {
         )));
     }
     let block_size: usize = 1usize << exponent;
-    // RE (DecoderZ::Decode @ lz4decode.cpp:0x8e): 0x400 < 2^k <= 0x10000.
-    if block_size <= 0x400 || block_size > 0x10000 {
+    // RE (DecoderZ::Decode @ lz4decode.cpp:0x8e): 0x400 <= 2^k <= 0x10000.
+    if !(0x400..=0x10000).contains(&block_size) {
         return Err(lz4_err(&format!(
-            "block size 0x{block_size:X} out of range (0x800..=0x10000)"
+            "block size 0x{block_size:X} out of range (0x400..=0x10000)"
         )));
     }
 
@@ -464,15 +530,27 @@ mod tests {
         let result = decompress_chunk(&bad_format, CompressionMode::LZ4);
         assert!(result.is_err());
 
-        // Block-size exponent out of range (k=10 -> 0x400 is rejected;
-        // k=17 -> 0x20000 is rejected. RE: lz4decode.cpp:0x8e)
-        for bad_k in [9u8, 10, 17] {
+        // Block-size exponent out of range (k=9 -> 0x200 and
+        // k=17 -> 0x20000 are rejected. RE: lz4decode.cpp:0x8e)
+        for bad_k in [9u8, 17] {
             let original = b"content";
             let mut payload =
                 compress_chunk(original, CompressionMode::LZ4).expect("compression should succeed");
             payload[9] = bad_k;
             let result = decompress_chunk(&payload, CompressionMode::LZ4);
             assert!(result.is_err(), "exponent {bad_k} should be rejected");
+        }
+
+        // Inclusive lower and upper bounds are accepted (k=10 -> 0x400,
+        // k=16 -> 0x10000). RE: 0x400 <= 2^k <= 0x10000.
+        for good_k in [10u8, 16] {
+            let original = b"content";
+            let mut payload =
+                compress_chunk(original, CompressionMode::LZ4).expect("compression should succeed");
+            payload[9] = good_k;
+            let result = decompress_chunk(&payload, CompressionMode::LZ4)
+                .expect("documented exponent should be accepted");
+            assert_eq!(result, original, "exponent {good_k} round-trip");
         }
 
         // Corrupt block data after a valid header
@@ -910,12 +988,11 @@ mod tests {
             BlteFile::multi_chunk(vec![middle_chunk]).expect("middle BLTE should succeed");
         let middle_bytes = middle_blte.build().expect("middle build should succeed");
 
-        // Decompress the middle as a Frame — this is F(F(N)), depth 2, should fail
+        // Decompress the middle as a Frame — F(F(N)) is valid and must succeed.
         let result = decompress_chunk(&middle_bytes, CompressionMode::Frame);
-        assert!(result.is_err(), "Should reject F-inside-F");
-        assert!(
-            result.unwrap_err().to_string().contains("recursion limit"),
-            "Error should mention recursion limit"
+        assert_eq!(
+            result.expect("F-inside-F should decompress"),
+            leaf_data.as_slice()
         );
     }
 

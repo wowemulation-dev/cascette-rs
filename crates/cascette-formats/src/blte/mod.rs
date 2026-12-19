@@ -74,8 +74,24 @@ impl BinRead for BlteFile {
             // Multi-chunk: read based on chunk info
             if let Some(ref extended) = header.extended {
                 for info in &extended.chunk_infos {
-                    let chunk =
+                    let mut chunk =
                         ChunkData::read_options(reader, endian, (info.compressed_size as usize,))?;
+
+                    if !chunk.verify_checksum(&info.checksum) {
+                        let actual =
+                            *cascette_crypto::md5::ContentKey::from_data(&chunk.compressed_data())
+                                .as_bytes();
+                        return Err(binrw::Error::Custom {
+                            pos: 0,
+                            err: Box::new(BlteError::ChecksumMismatch {
+                                expected: hex::encode(info.checksum),
+                                actual: hex::encode(actual),
+                            }),
+                        });
+                    }
+
+                    chunk.decompressed_size = Some(info.decompressed_size as usize);
+                    chunk.decompressed_checksum = info.decompressed_checksum;
                     chunks.push(chunk);
                 }
             }
@@ -156,27 +172,124 @@ impl BlteFile {
             return Err(BlteError::SingleChunkEncrypted);
         }
 
+        use crate::CascFormat;
+        use crate::blte::chunk::validate_decompressed_data;
+
+        struct Accumulator {
+            expected_size: Option<usize>,
+            expected_checksum: Option<[u8; 16]>,
+            output: Vec<u8>,
+        }
+
+        impl Accumulator {
+            fn root() -> Self {
+                Self {
+                    expected_size: None,
+                    expected_checksum: None,
+                    output: Vec::new(),
+                }
+            }
+
+            fn for_chunk(chunk: &ChunkData) -> Self {
+                Self {
+                    expected_size: chunk.expected_decompressed_size(),
+                    expected_checksum: chunk.expected_decompressed_checksum(),
+                    output: Vec::new(),
+                }
+            }
+
+            fn append(&mut self, data: &[u8]) -> BlteResult<()> {
+                if self.output.len() + data.len() > compression::MAX_DECOMPRESSION_SIZE {
+                    return Err(BlteError::CompressionError(format!(
+                        "Decompressed size exceeds limit of {} bytes",
+                        compression::MAX_DECOMPRESSION_SIZE
+                    )));
+                }
+                self.output.extend_from_slice(data);
+                Ok(())
+            }
+
+            fn finish(self) -> BlteResult<Vec<u8>> {
+                validate_decompressed_data(
+                    &self.output,
+                    self.expected_size,
+                    self.expected_checksum,
+                )?;
+                Ok(self.output)
+            }
+        }
+
+        enum Work {
+            Chunk(ChunkData, usize),
+            EndFrame,
+        }
+
         // Performance: Pre-allocate with estimated total decompressed size
         let total_size = self.estimate_decompressed_size();
         let mut result = Vec::with_capacity(total_size);
 
-        for (index, chunk) in self.chunks.iter().enumerate() {
-            let decompressed = if chunk.mode == CompressionMode::Encrypted {
-                // Decrypt encrypted chunks
-                decrypt_chunk_with_keys(&chunk.data, key_store, index)?
-            } else if chunk.mode == CompressionMode::Frame {
-                // Frame: inner BLTE that may contain encrypted chunks
-                use crate::CascFormat;
-                let inner_blte = BlteFile::parse(&chunk.data).map_err(|e| {
-                    BlteError::CompressionError(format!("Failed to parse inner BLTE frame: {e}"))
-                })?;
-                inner_blte.decompress_with_keys(key_store)?
-            } else {
-                // Regular decompression for non-encrypted chunks
-                chunk.decompress(index)?
-            };
-            result.extend_from_slice(&decompressed);
+        let mut accumulators = vec![Accumulator::root()];
+        let mut work: Vec<Work> = self
+            .chunks
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(index, chunk)| Work::Chunk(chunk.clone(), index))
+            .collect();
+
+        while let Some(item) = work.pop() {
+            match item {
+                Work::Chunk(chunk, index) => match chunk.mode {
+                    CompressionMode::Frame => {
+                        let inner = BlteFile::parse(&chunk.data).map_err(|e| {
+                            BlteError::CompressionError(format!(
+                                "Failed to parse inner BLTE frame: {e}"
+                            ))
+                        })?;
+                        accumulators.push(Accumulator::for_chunk(&chunk));
+                        work.push(Work::EndFrame);
+                        for (inner_index, inner_chunk) in inner.chunks.into_iter().enumerate().rev()
+                        {
+                            work.push(Work::Chunk(inner_chunk, inner_index));
+                        }
+                    }
+                    CompressionMode::Encrypted => {
+                        let decompressed = decrypt_chunk_with_keys(&chunk.data, key_store, index)?;
+                        validate_decompressed_data(
+                            &decompressed,
+                            chunk.expected_decompressed_size(),
+                            chunk.expected_decompressed_checksum(),
+                        )?;
+                        accumulators
+                            .last_mut()
+                            .unwrap_or_else(|| unreachable!("root accumulator exists"))
+                            .append(&decompressed)?;
+                    }
+                    _ => {
+                        let decompressed = chunk.decompress(index)?;
+                        accumulators
+                            .last_mut()
+                            .unwrap_or_else(|| unreachable!("root accumulator exists"))
+                            .append(&decompressed)?;
+                    }
+                },
+                Work::EndFrame => {
+                    let frame = accumulators
+                        .pop()
+                        .unwrap_or_else(|| unreachable!("frame accumulator exists"));
+                    let decompressed = frame.finish()?;
+                    accumulators
+                        .last_mut()
+                        .unwrap_or_else(|| unreachable!("root accumulator exists"))
+                        .append(&decompressed)?;
+                }
+            }
         }
+
+        let root = accumulators
+            .pop()
+            .unwrap_or_else(|| unreachable!("root accumulator exists"));
+        result.extend_from_slice(&root.finish()?);
         Ok(result)
     }
 
@@ -242,6 +355,83 @@ impl crate::CascFormat for BlteFile {
 mod tests {
     use super::*;
     use crate::CascFormat;
+
+    #[test]
+    fn test_invalid_header_flags_rejected() {
+        let chunk = ChunkData::new(b"hello".to_vec(), CompressionMode::None)
+            .expect("chunk creation should succeed");
+        let blte = BlteFile::multi_chunk(vec![chunk]).expect("multi chunk should succeed");
+        let mut bytes = blte.build().expect("build should succeed");
+        // Flags byte follows the 8-byte BLTE preamble and 4-byte header size.
+        bytes[8] = 0xFF;
+        let result = BlteFile::parse(&bytes);
+        assert!(
+            result.is_err(),
+            "invalid flags must be rejected without panic"
+        );
+    }
+
+    #[test]
+    fn test_header_size_mismatch_rejected() {
+        let chunk = ChunkData::new(b"hello".to_vec(), CompressionMode::None)
+            .expect("chunk creation should succeed");
+        let blte = BlteFile::multi_chunk(vec![chunk]).expect("multi chunk should succeed");
+        let mut bytes = blte.build().expect("build should succeed");
+        // Header size is 12 + 24 = 36 for one standard chunk.
+        bytes[4..8].copy_from_slice(&37u32.to_be_bytes());
+        let result = BlteFile::parse(&bytes);
+        assert!(result.is_err(), "mismatched header_size must be rejected");
+    }
+
+    #[test]
+    fn test_chunk_compressed_checksum_rejected() {
+        let chunk = ChunkData::new(b"hello checksum".to_vec(), CompressionMode::None)
+            .expect("chunk creation should succeed");
+        let blte = BlteFile::multi_chunk(vec![chunk]).expect("multi chunk should succeed");
+        let mut bytes = blte.build().expect("build should succeed");
+        // Standard chunk info starts at offset 12; checksum at +8..+24.
+        bytes[20] ^= 0xFF;
+        let result = BlteFile::parse(&bytes);
+        assert!(result.is_err(), "corrupt chunk checksum must be rejected");
+    }
+
+    #[test]
+    fn test_chunk_decompressed_size_mismatch_rejected() {
+        let chunk = ChunkData::new(b"hello size".to_vec(), CompressionMode::None)
+            .expect("chunk creation should succeed");
+        let blte = BlteFile::multi_chunk(vec![chunk]).expect("multi chunk should succeed");
+        let mut bytes = blte.build().expect("build should succeed");
+        // Chunk info decompressed_size is at offset 16..20.
+        bytes[16..20].copy_from_slice(&99u32.to_be_bytes());
+        let parsed = BlteFile::parse(&bytes).expect("parse should still succeed");
+        let result = parsed.decompress();
+        assert!(
+            result.is_err(),
+            "decompressed size mismatch must be rejected"
+        );
+    }
+
+    #[test]
+    fn test_extended_decompressed_checksum_rejected() {
+        let chunk = ChunkData::new(b"hello extended".to_vec(), CompressionMode::None)
+            .expect("chunk creation should succeed");
+        let header = BlteHeader::multi_chunk_extended(std::slice::from_ref(&chunk))
+            .expect("header creation succeeds");
+        let blte = BlteFile {
+            header,
+            chunks: vec![chunk],
+        };
+        let mut bytes = blte.build().expect("build should succeed");
+        // Extended chunk info: compressed_size 12..16, decompressed_size
+        // 16..20, compressed checksum 20..36, decompressed checksum 36..52.
+        bytes[36] ^= 0xFF;
+        let parsed = BlteFile::parse(&bytes).expect("parse should still succeed");
+        let result = parsed.decompress();
+        assert!(
+            result.is_err(),
+            "extended decompressed checksum mismatch must be rejected"
+        );
+    }
 
     #[test]
     fn test_single_chunk_encrypted_rejected() {

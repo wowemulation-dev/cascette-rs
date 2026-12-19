@@ -108,6 +108,10 @@ impl PatchArchiveHeader {
             return Err(PatchArchiveError::InvalidBlockSize(self.block_size_bits));
         }
 
+        if self.block_count == 0 {
+            return Err(PatchArchiveError::InvalidBlockCount(0));
+        }
+
         Ok(())
     }
 }
@@ -196,6 +200,15 @@ mod tests {
         header.block_size_bits = 12;
         assert!(header.validate().is_ok());
         header.block_size_bits = 24;
+        assert!(header.validate().is_ok());
+
+        // Block count must be non-zero
+        header.block_count = 0;
+        assert!(matches!(
+            header.validate(),
+            Err(PatchArchiveError::InvalidBlockCount(0))
+        ));
+        header.block_count = 1;
         assert!(header.validate().is_ok());
     }
 

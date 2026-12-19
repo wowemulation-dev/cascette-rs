@@ -194,6 +194,14 @@ impl TvfsFile {
         let mut cursor = Cursor::new(&mut output);
         header.write_options(&mut cursor, binrw::Endian::Big, ())?;
 
+        // If the header declares extra bytes beyond the fixed fields,
+        // preserve the declared header length with zero padding.
+        let written_header_size = output.len();
+        let declared_header_size = header.header_size as usize;
+        if declared_header_size > written_header_size {
+            output.resize(declared_header_size, 0);
+        }
+
         // Write tables in layout order
         output.extend_from_slice(&path_data);
         if let Some(ref est) = est_data {
@@ -347,12 +355,16 @@ mod tests {
             .write_options(&mut cursor, binrw::Endian::Big, ())
             .expect("Operation should succeed");
 
-        // Corrupt ekey_size (byte 6)
-        buffer[6] = 16;
-        buffer.resize(200, 0);
+        // ekey_size 16 is in the supported 1..=16 range.
+        header.ekey_size = 16;
+        assert!(header.validate().is_ok());
 
-        let result = TvfsFile::parse(&buffer);
-        assert!(result.is_err());
+        // Out-of-range sizes are rejected.
+        header.ekey_size = 17;
+        assert!(header.validate().is_err());
+        header.ekey_size = 9;
+        header.pkey_size = 0;
+        assert!(header.validate().is_err());
     }
 
     #[test]

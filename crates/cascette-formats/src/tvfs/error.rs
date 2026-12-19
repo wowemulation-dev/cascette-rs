@@ -14,7 +14,7 @@ pub enum TvfsError {
     UnsupportedVersion(u8),
 
     /// Invalid header size
-    #[error("invalid header size: got {got}, expected {expected}")]
+    #[error("invalid header size: got {got}, expected at least {expected}")]
     InvalidHeaderSize {
         /// Header size found
         got: u8,
@@ -23,7 +23,7 @@ pub enum TvfsError {
     },
 
     /// Invalid key sizes
-    #[error("invalid key sizes: EKey={ekey}, PKey={pkey}, expected 9 each")]
+    #[error("invalid key sizes: EKey={ekey}, PKey={pkey}, expected 1..=16 each")]
     InvalidKeySize {
         /// EKey size found
         ekey: u8,

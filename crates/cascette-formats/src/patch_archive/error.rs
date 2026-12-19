@@ -28,6 +28,10 @@ pub enum PatchArchiveError {
     #[error("invalid block size bits: {0}")]
     InvalidBlockSize(u8),
 
+    /// Invalid block count (must be non-zero)
+    #[error("invalid block count: {0} (must be non-zero)")]
+    InvalidBlockCount(u16),
+
     /// Unsupported flags
     #[error("unsupported PA flags: 0x{0:02X}")]
     UnsupportedFlags(u8),

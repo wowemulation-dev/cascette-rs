@@ -128,9 +128,13 @@ impl EncodingHeader {
 
     /// Calculate total size of header and all pages
     pub fn data_size(&self) -> usize {
+        let ckey_index_entry_size = self.ckey_hash_size as usize + 16;
+        let ekey_index_entry_size = self.ekey_hash_size as usize + 16;
         22 // Header size
-            + (self.ckey_page_count as usize * (32 + self.ckey_page_size()))
-            + (self.ekey_page_count as usize * (32 + self.ekey_page_size()))
+            + (self.ckey_page_count as usize
+                * (ckey_index_entry_size + self.ckey_page_size()))
+            + (self.ekey_page_count as usize
+                * (ekey_index_entry_size + self.ekey_page_size()))
             + self.espec_block_size as usize
     }
 }
