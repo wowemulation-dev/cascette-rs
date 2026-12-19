@@ -74,7 +74,7 @@ detect_platform() {
 
     # Detect libc for Linux
     if [[ "$os" == "unknown-linux" ]]; then
-        if ldd --version 2>&1 | grep -q musl; then
+        if grep -q musl <<< "$(ldd --version 2>&1)"; then
             os="${os}-musl"
         else
             os="${os}-gnu"
@@ -217,7 +217,7 @@ install() {
         info "Binary installed to: ${install_dir}/${binary_name}"
 
         # Check if install_dir is in PATH
-        if ! echo "$PATH" | grep -q "$install_dir"; then
+        if ! grep -q "$install_dir" <<< "$PATH"; then
             warn "${install_dir} is not in your PATH"
             warn "Add it to your PATH by adding this to your shell configuration:"
             warn "  export PATH=\"${install_dir}:\$PATH\""

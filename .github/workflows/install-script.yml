@@ -14,16 +14,27 @@ on:
 
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+
 jobs:
   shellcheck:
     name: ShellCheck
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Run ShellCheck on install script
-        uses: ludeeus/action-shellcheck@2.0.0
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38
         with:
           scandir: '.'
           format: gcc
@@ -37,9 +48,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Test install script functionality (PR/manual)
         if: github.event_name != 'release'
@@ -62,11 +76,12 @@ jobs:
         if: github.event_name == 'release'
         env:
           BINARY_DEFAULT: ${{ vars.BINARY_DEFAULT }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         shell: bash
         run: |
           chmod +x install.sh
 
-          ./install.sh --tag "${{ github.event.release.tag_name }}"
+          ./install.sh --tag "${RELEASE_TAG}"
 
           if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
             "$HOME/.local/bin/${BINARY_DEFAULT}.exe" --version

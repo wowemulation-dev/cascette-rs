@@ -28,6 +28,10 @@ pub enum PatchArchiveError {
     #[error("invalid block size bits: {0}")]
     InvalidBlockSize(u8),
 
+    /// Invalid block count (must be non-zero)
+    #[error("invalid block count: {0} (must be non-zero)")]
+    InvalidBlockCount(u16),
+
     /// Unsupported flags
     #[error("unsupported PA flags: 0x{0:02X}")]
     UnsupportedFlags(u8),
@@ -74,9 +78,8 @@ pub enum PatchArchiveError {
 
     /// Header hash mismatch
     ///
-    /// Agent.exe computes MD5 of the header region (fixed header + extended
-    /// header + block table) and compares against the content key used to
-    /// fetch the file from CDN.
+    /// The MD5 of the header region (fixed header + extended header + block
+    /// table) must match the content key used to fetch the file from CDN.
     #[error("header hash mismatch: expected {expected}, got {actual}")]
     HeaderHashMismatch {
         /// Expected hash (hex string)

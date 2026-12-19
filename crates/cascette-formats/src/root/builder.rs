@@ -436,7 +436,7 @@ mod tests {
         );
 
         let data = builder.build().expect("Test operation should succeed");
-        assert!(!data.is_empty());
+        assert_ne!(data.len(), 0);
 
         // V1 should start directly with block data (no header)
         assert!(data.len() >= 12); // At least block header size
@@ -446,7 +446,7 @@ mod tests {
     fn test_builder_build_v2() {
         let mut builder = create_test_builder();
         let data = builder.build().expect("Test operation should succeed");
-        assert!(!data.is_empty());
+        assert_ne!(data.len(), 0);
 
         // V2 should start with TSFM magic (real WoW output)
         assert_eq!(&data[0..4], b"TSFM");
@@ -465,7 +465,7 @@ mod tests {
         );
 
         let data = builder.build().expect("Test operation should succeed");
-        assert!(!data.is_empty());
+        assert_ne!(data.len(), 0);
 
         // V3 should start with TSFM magic (real WoW output)
         assert_eq!(&data[0..4], b"TSFM");
@@ -487,7 +487,7 @@ mod tests {
         );
 
         let data = builder.build().expect("Test operation should succeed");
-        assert!(!data.is_empty());
+        assert_ne!(data.len(), 0);
         assert_eq!(&data[0..4], b"TSFM");
     }
 
@@ -549,7 +549,7 @@ mod tests {
 
         // Should still build successfully
         let data = builder.build().expect("Test operation should succeed");
-        assert!(!data.is_empty());
+        assert_ne!(data.len(), 0);
     }
 
     #[test]
@@ -593,7 +593,7 @@ mod tests {
         let builder = create_test_builder();
         let stats = builder.block_stats();
 
-        assert!(!stats.is_empty());
+        assert_ne!(stats.len(), 0);
 
         // Check that stats sum up correctly
         let total_files: usize = stats.iter().map(|(_, _, count)| *count).sum();
@@ -675,7 +675,7 @@ mod tests {
 
         // Should still build successfully
         let data = builder.build().expect("Test operation should succeed");
-        assert!(!data.is_empty());
+        assert_ne!(data.len(), 0);
     }
 
     #[test]

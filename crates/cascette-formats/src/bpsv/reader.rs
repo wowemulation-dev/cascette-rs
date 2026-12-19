@@ -31,8 +31,33 @@ impl<R: Read> BpsvReader<R> {
             return Err(BpsvError::EmptyDocument);
         }
 
-        // Parse header (first line)
-        let header_line = &lines[0];
+        // Skip leading blank/comment lines and collect any leading sequence
+        // metadata before the schema header.
+        let mut header_index = None;
+        let mut leading_seqn = None;
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if is_sequence_line(trimmed) {
+                if let Some(n) = parse_sequence_line(trimmed)? {
+                    leading_seqn = Some(n);
+                }
+                continue;
+            }
+            if trimmed.starts_with('#') && !is_legacy_typed_header(trimmed) {
+                continue;
+            }
+            header_index = Some(idx);
+            break;
+        }
+
+        let Some(header_index) = header_index else {
+            return Err(BpsvError::EmptyDocument);
+        };
+
+        let header_line = &lines[header_index];
         if !header_line.contains('!') {
             return Err(BpsvError::InvalidHeader(
                 "Header must contain field type specifications".to_string(),
@@ -40,10 +65,16 @@ impl<R: Read> BpsvReader<R> {
         }
 
         let schema = BpsvSchema::parse(header_line)?;
+        let typed_seqn_column = schema
+            .get_field(0)
+            .is_some_and(|field| field.name.eq_ignore_ascii_case("##seqn"));
         let mut document = BpsvDocument::new(schema);
+        if let Some(seqn) = leading_seqn {
+            document.set_sequence_number(seqn);
+        }
 
         // Process remaining lines
-        for line in lines.iter().skip(1) {
+        for line in lines.iter().skip(header_index + 1) {
             let trimmed = line.trim();
 
             // Skip empty lines
@@ -52,7 +83,7 @@ impl<R: Read> BpsvReader<R> {
             }
 
             // Check for sequence number
-            if trimmed.starts_with("## seqn") {
+            if is_sequence_line(trimmed) {
                 let seqn = parse_sequence_line(trimmed)?;
                 if let Some(n) = seqn {
                     document.set_sequence_number(n);
@@ -61,7 +92,7 @@ impl<R: Read> BpsvReader<R> {
             }
 
             // Skip other comments
-            if trimmed.starts_with('#') {
+            if trimmed.starts_with('#') && !is_legacy_typed_header(trimmed) {
                 continue;
             }
 
@@ -70,6 +101,18 @@ impl<R: Read> BpsvReader<R> {
                 .split('|')
                 .map(std::string::ToString::to_string)
                 .collect();
+            if typed_seqn_column
+                && document.sequence_number().is_none()
+                && let Some(raw_seqn) = values.first()
+            {
+                let raw_seqn = raw_seqn.trim();
+                if !raw_seqn.is_empty() {
+                    let seqn = raw_seqn.parse::<u32>().map_err(|_| {
+                        BpsvError::InvalidSequenceNumber(format!("##seqn = {raw_seqn}"))
+                    })?;
+                    document.set_sequence_number(seqn);
+                }
+            }
             document.add_raw_row(values)?;
         }
 
@@ -80,14 +123,20 @@ impl<R: Read> BpsvReader<R> {
     pub fn read_schema(&mut self) -> Result<BpsvSchema, BpsvError> {
         let mut line = String::new();
 
-        // Read first non-empty line
+        // Read first header line, skipping blanks and comments consistently
+        // with `read_document`.
         loop {
             if self.reader.read_line(&mut line)? == 0 {
                 return Err(BpsvError::EmptyDocument);
             }
 
             let trimmed = line.trim();
-            if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            if !trimmed.is_empty() && is_sequence_line(trimmed) {
+                line.clear();
+                continue;
+            }
+            if !trimmed.is_empty() && (!trimmed.starts_with('#') || is_legacy_typed_header(trimmed))
+            {
                 break;
             }
             line.clear();
@@ -125,11 +174,29 @@ pub fn parse_schema(content: &str) -> Result<BpsvSchema, BpsvError> {
     reader.read_schema()
 }
 
+/// Whether a line is a `## seqn` metadata line.
+fn is_sequence_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("## seqn")
+        || trimmed.starts_with("##seqn ")
+        || trimmed.starts_with("##seqn=")
+        || trimmed.starts_with("##seqn:")
+}
+
+/// Legacy typed BPSV headers may begin with a literal `##seqn!DEC:4` column.
+fn is_legacy_typed_header(line: &str) -> bool {
+    line.trim_start()
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("##seqn!"))
+}
+
 /// Parse a sequence number line
 fn parse_sequence_line(line: &str) -> Result<Option<u32>, BpsvError> {
     // Handle "## seqn = 12345" format and variations
-    let after_seqn = line
+    let trimmed = line.trim();
+    let after_seqn = trimmed
         .strip_prefix("## seqn")
+        .or_else(|| trimmed.strip_prefix("##seqn"))
         .ok_or_else(|| BpsvError::InvalidSequenceNumber(line.to_string()))?
         .trim_start();
 
@@ -262,6 +329,28 @@ cn|9999";
         // Just the prefix
         let result = parse_sequence_line("## seqn");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_parse_leading_comments_and_blank_lines() {
+        let content =
+            "\n# leading comment\n   \n## seqn = 42\nRegion!STRING:0|BuildId!DEC:4\nus|1234\n";
+        let doc = parse(content).expect("document with leading comments should parse");
+        assert_eq!(doc.sequence_number(), Some(42));
+        assert_eq!(doc.row_count(), 1);
+        assert_eq!(doc.get_row(0).and_then(|r| r.get_raw(0)), Some("us"));
+    }
+
+    #[test]
+    fn test_parse_typed_seqn_header() {
+        let content = "##seqn!DEC:4|Region!STRING:0|BuildId!DEC:4\n7|us|1234\n8|eu|5678\n";
+        let doc = parse(content).expect("legacy typed seqn header should parse");
+        assert_eq!(doc.schema().field_count(), 3);
+        assert_eq!(doc.sequence_number(), Some(7));
+        assert_eq!(doc.row_count(), 2);
+        assert_eq!(doc.get_row(0).and_then(|r| r.get_raw(1)), Some("us"));
+        let schema = parse_schema(content).expect("schema parse should skip same lines");
+        assert_eq!(schema.field_count(), 3);
     }
 
     #[test]

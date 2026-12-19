@@ -2,6 +2,58 @@
 
 This page covers testing conventions and practices for cascette-rs.
 
+## Pre-Submission Quality Gates
+
+Run these commands before every commit or PR. They match the CI workflow
+exactly. CI sets `RUSTFLAGS="-D warnings"` globally, so any warning becomes a
+hard error. **Running without that flag hides issues that will fail CI.**
+
+```bash
+# Format check
+cargo fmt --all -- --check
+
+# Compilation — all targets, warnings as errors
+RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
+
+# Clippy — all targets, warnings as errors
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets
+
+# Tests — default features, warnings as errors
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --workspace
+
+# Tests — no default features
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --no-default-features --workspace
+
+# Tests — all features (tls, streaming, metrics, tracing, local-install)
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --all-features --workspace
+
+# Documentation — warnings as errors
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+# Dependency audit
+cargo deny check
+
+# WASM compilation check
+RUSTFLAGS="-D warnings" cargo check --target wasm32-unknown-unknown -p cascette-crypto -p cascette-formats -p cascette-cache -p cascette-protocol
+```
+
+All checks must pass before submitting changes. A PR that fails any of these
+will not be merged.
+
+The agent lifecycle test (`crates/cascette-agent/tests/lifecycle_test.rs`) runs
+in the default nextest suite. It drives HTTP request -> queue -> operation
+runner -> executor -> mock Ribbit. Tests marked `#[ignore]` require local data
+or `/dev/shm` and are not part of the default suite.
+
+### Common Pitfalls
+
+Running `cargo clippy` without `RUSTFLAGS="-D warnings"` produces warnings
+that silently pass locally but fail CI. Always use the exact commands above.
+
+Tests that use `.unwrap()` or `.expect()` in `#[cfg(test)]` modules need
+`#[allow(clippy::unwrap_used, clippy::expect_used)]` on the module — the
+workspace lints flag these even in tests.
+
 ## Test Organization
 
 ### Module Structure
@@ -242,7 +294,8 @@ fn test_parse_with_invalid_data_returns_checksum_error() {
 
 ## Running Tests
 
-This project uses [cargo-nextest](https://nexte.st/) for faster, parallel test execution with better output formatting.
+This project uses [cargo-nextest](https://nexte.st/) for faster, parallel test
+execution with better output formatting.
 
 ### Basic Commands
 
@@ -383,7 +436,9 @@ cargo nextest-integration  # Integration tests only
 
 ### Flamegraphs
 
-The project supports flamegraph generation using [cargo-flamegraph](https://github.com/flamegraph-rs/flamegraph). Flamegraphs help visualize CPU time spent in different functions during execution.
+The project supports flamegraph generation using
+[cargo-flamegraph](https://github.com/flamegraph-rs/flamegraph). Flamegraphs
+help visualize CPU time spent in different functions during execution.
 
 #### Generating Flamegraphs Locally
 

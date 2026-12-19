@@ -231,17 +231,17 @@ impl PidTracking {
         let pids_start = PID_TRACKING_HEADER_SIZE;
         let modes_start = pids_start + slot_count * 4;
 
-        for i in 0..slot_count {
+        for (i, pid) in self.pids.iter().enumerate().take(slot_count) {
             let offset = pids_start + i * 4;
             if offset + 4 <= data.len() {
-                data[offset..offset + 4].copy_from_slice(&self.pids[i].to_le_bytes());
+                data[offset..offset + 4].copy_from_slice(&pid.to_le_bytes());
             }
         }
 
-        for i in 0..slot_count {
+        for (i, mode) in self.modes.iter().enumerate().take(slot_count) {
             let offset = modes_start + i * 4;
             if offset + 4 <= data.len() {
-                data[offset..offset + 4].copy_from_slice(&self.modes[i].to_le_bytes());
+                data[offset..offset + 4].copy_from_slice(&mode.to_le_bytes());
             }
         }
     }

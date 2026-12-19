@@ -381,7 +381,8 @@ impl EncodingBuilder {
         }
 
         // CKey index - uncompressed
-        let ckey_index_size = encoding_file.header.ckey_page_count * 32; // 16 + 16 bytes per entry
+        let ckey_index_size = encoding_file.header.ckey_page_count
+            * (u32::from(encoding_file.header.ckey_hash_size) + 16);
         if ckey_index_size > 0 {
             sections.push(format!("{ckey_index_size}=n"));
         }
@@ -394,7 +395,8 @@ impl EncodingBuilder {
         }
 
         // EKey index - uncompressed
-        let ekey_index_size = encoding_file.header.ekey_page_count * 32;
+        let ekey_index_size = encoding_file.header.ekey_page_count
+            * (u32::from(encoding_file.header.ekey_hash_size) + 16);
         if ekey_index_size > 0 {
             sections.push(format!("{ekey_index_size}=n"));
         }
@@ -752,7 +754,7 @@ mod tests {
         assert_eq!(encoding_file.header.version, 1);
         assert!(encoding_file.ckey_count() > 0);
         assert!(encoding_file.ekey_count() > 0);
-        assert!(!encoding_file.espec_table.entries.is_empty());
+        assert_ne!(encoding_file.espec_table.entries.len(), 0);
 
         // Test serialization/deserialization
         let serialized = encoding_file.build().expect("Failed to serialize");

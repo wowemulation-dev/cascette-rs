@@ -24,10 +24,14 @@ ignore = [
     # This is a read-only verification operation, not key generation.
     # Timing attacks require network observability which is not a concern here.
     "RUSTSEC-2023-0071",
-    # RUSTSEC-2025-0134: rustls-pemfile deprecated in favor of rustls-pki-types
-    # Pulled in by axum-server 0.7.x. Not a security issue, just a deprecation.
-    # Will be resolved when axum-server updates its dependency.
-    "RUSTSEC-2025-0134",
+    # RUSTSEC-2026-0543: chrono is unmaintained; no safe upgrade exists.
+    # Cascette-agent uses chrono for timestamps; turso pulls it in transitively.
+    "RUSTSEC-2026-0543",
+    # RUSTSEC-2024-0436: paste is unmaintained; no patched version exists.
+    # turso_core pulls it in transitively; the crate is a proc-macro helper
+    # with no security exposure. cargo-deny >= 0.22 defaults the unmaintained
+    # scope to workspace and does not flag this; CI's pinned 0.21.0 does.
+    "RUSTSEC-2024-0436",
 ]
 
 # License compliance
@@ -44,6 +48,8 @@ allow = [
     "Unlicense",
     "ISC",                    # Used by ring, untrusted (security crates)
     "CDLA-Permissive-2.0",    # Used by webpki-roots (CA certificate data)
+    "CC0-1.0",                # Used by notify (pulled in by cascette-ribbit watch module)
+    "MPL-2.0",                # Used by option-ext via dirs via cascette-crypto
 ]
 confidence-threshold = 0.8
 

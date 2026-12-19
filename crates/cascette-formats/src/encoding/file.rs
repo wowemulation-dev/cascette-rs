@@ -151,7 +151,7 @@ impl EncodingFile {
                         }
                         // If we have space but still failed, it might be padding
                         // Check for both sentinel patterns:
-                        // 1. espec_index == 0xFFFFFFFF (Agent.exe sentinel)
+                        // 1. espec_index == 0xFFFFFFFF (padding sentinel)
                         // 2. all-zero key + espec_index == 0 (zero-fill padding)
                         page_cursor.set_position(pos_before);
                         let check_size = ekey_hash_size as usize + 4;
@@ -220,14 +220,14 @@ impl EncodingFile {
         cursor.read_exact(&mut espec_data)?;
         let espec_table = ESpecTable::parse(&espec_data)?;
 
-        // Read CKey index
+        // Read CKey index (first key uses ckey_hash_size bytes)
         let mut ckey_index = Vec::with_capacity(header.ckey_page_count as usize);
+        let ckey_key_size = header.ckey_hash_size as usize;
 
         for _ in 0..header.ckey_page_count {
-            // Read index entry manually to avoid binrw issues
             let mut first_key = [0u8; 16];
             let mut checksum = [0u8; 16];
-            cursor.read_exact(&mut first_key)?;
+            cursor.read_exact(&mut first_key[..ckey_key_size])?;
             cursor.read_exact(&mut checksum)?;
             ckey_index.push(IndexEntry::new(first_key, checksum));
         }
@@ -235,13 +235,13 @@ impl EncodingFile {
         // Read CKey pages
         let ckey_pages = Self::parse_ckey_pages(&mut cursor, &header, &ckey_index)?;
 
-        // Read EKey index
+        // Read EKey index (first key uses ekey_hash_size bytes)
         let mut ekey_index = Vec::with_capacity(header.ekey_page_count as usize);
+        let ekey_key_size = header.ekey_hash_size as usize;
         for _ in 0..header.ekey_page_count {
-            // Read index entry manually to avoid binrw issues
             let mut first_key = [0u8; 16];
             let mut checksum = [0u8; 16];
-            cursor.read_exact(&mut first_key)?;
+            cursor.read_exact(&mut first_key[..ekey_key_size])?;
             cursor.read_exact(&mut checksum)?;
             ekey_index.push(IndexEntry::new(first_key, checksum));
         }
@@ -302,9 +302,11 @@ impl EncodingFile {
             ckey_pages_data.push(page_data);
         }
 
-        // Write updated CKey index
+        // Write updated CKey index (truncate first key to header key size)
+        let ckey_key_size = self.header.ckey_hash_size as usize;
         for entry in &ckey_index_updated {
-            entry.write_options(&mut cursor, binrw::Endian::Big, ())?;
+            std::io::Write::write_all(&mut cursor, &entry.first_key[..ckey_key_size])?;
+            std::io::Write::write_all(&mut cursor, &entry.checksum)?;
         }
 
         // Write CKey pages
@@ -329,9 +331,11 @@ impl EncodingFile {
             ekey_pages_data.push(page_data);
         }
 
-        // Write updated EKey index
+        // Write updated EKey index (truncate first key to header key size)
+        let ekey_key_size = self.header.ekey_hash_size as usize;
         for entry in &ekey_index_updated {
-            entry.write_options(&mut cursor, binrw::Endian::Big, ())?;
+            std::io::Write::write_all(&mut cursor, &entry.first_key[..ekey_key_size])?;
+            std::io::Write::write_all(&mut cursor, &entry.checksum)?;
         }
 
         // Write EKey pages
@@ -621,5 +625,68 @@ impl crate::CascFormat for EncodingFile {
     fn build(&self) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         self.build()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_variable_key_sizes() {
+        let ckey_key_size = 9usize;
+        let ekey_key_size = 9usize;
+        let page_size = 1024usize;
+
+        let mut ckey_page = vec![0u8; page_size];
+        ckey_page[0] = 1; // key_count
+        ckey_page[1..6].copy_from_slice(&[0, 0, 0, 0, 100]); // file_size 40-bit
+        ckey_page[6..6 + ckey_key_size].copy_from_slice(&[2u8; 9]);
+        ckey_page[6 + ckey_key_size..6 + ckey_key_size * 2].copy_from_slice(&[1u8; 9]);
+        let mut ekey_page = vec![0u8; page_size];
+        ekey_page[0..ekey_key_size].copy_from_slice(&[1u8; 9]);
+        ekey_page[9..13].copy_from_slice(&0u32.to_be_bytes());
+        ekey_page[13..18].copy_from_slice(&[0, 0, 0, 0, 100]);
+
+        let espec = b"z\0";
+        let mut data = Vec::new();
+        data.extend_from_slice(b"EN");
+        data.push(1);
+        data.push(ckey_key_size as u8);
+        data.push(ekey_key_size as u8);
+        data.extend_from_slice(&1u16.to_be_bytes());
+        data.extend_from_slice(&1u16.to_be_bytes());
+        data.extend_from_slice(&1u32.to_be_bytes());
+        data.extend_from_slice(&1u32.to_be_bytes());
+        data.push(0);
+        data.extend_from_slice(&(espec.len() as u32).to_be_bytes());
+        data.extend_from_slice(espec);
+
+        // CKey index: 9-byte key + 16-byte checksum
+        data.extend_from_slice(&[2u8; 9]);
+        data.extend_from_slice(md5::compute(&ckey_page).as_ref());
+        data.extend_from_slice(&ckey_page);
+
+        // EKey index: 9-byte key + 16-byte checksum
+        data.extend_from_slice(&[1u8; 9]);
+        data.extend_from_slice(md5::compute(&ekey_page).as_ref());
+        data.extend_from_slice(&ekey_page);
+
+        let parsed = EncodingFile::parse(&data).expect("variable key sizes should parse");
+        assert_eq!(parsed.header.ckey_hash_size, 9);
+        assert_eq!(parsed.header.ekey_hash_size, 9);
+        assert_eq!(parsed.ckey_pages[0].entries.len(), 1);
+        assert_eq!(parsed.ekey_pages[0].entries.len(), 1);
+        assert_eq!(&parsed.ckey_index[0].first_key[..9], &[2u8; 9]);
+        assert_eq!(&parsed.ekey_index[0].first_key[..9], &[1u8; 9]);
+
+        assert_eq!(parsed.header.data_size(), data.len());
+
+        let rebuilt = parsed.build().expect("rebuild should succeed");
+        assert_eq!(rebuilt.len(), data.len());
+        let reparsed = EncodingFile::parse(&rebuilt).expect("reparse should succeed");
+        assert_eq!(reparsed.ckey_count(), 1);
+        assert_eq!(reparsed.ekey_count(), 1);
     }
 }

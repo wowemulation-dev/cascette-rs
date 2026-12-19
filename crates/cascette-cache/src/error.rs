@@ -301,7 +301,7 @@ mod tests {
         match cache_error {
             CacheError::Deserialization(msg) => {
                 // Just verify it contains some hex-related error
-                assert!(!msg.is_empty());
+                assert_ne!(msg.len(), 0);
                 assert!(msg.to_lowercase().contains("hex") || msg.contains('g'));
             }
             _ => unreachable!("Expected Deserialization error variant"),

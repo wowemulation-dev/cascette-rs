@@ -323,7 +323,7 @@ mod integration_tests {
         assert!(error.retry_delay_ms(0).is_none());
 
         let suggestion = error.recovery_suggestion();
-        assert!(!suggestion.is_empty());
+        assert_ne!(suggestion.len(), 0);
 
         // Test CDN-specific error handling
         let cdn_error = StreamingError::CdnFailover {

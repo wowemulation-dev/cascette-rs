@@ -392,7 +392,7 @@ mod tests {
 
         assert_eq!(root.version, RootVersion::V1);
         assert!(root.header.is_none());
-        assert!(!root.blocks.is_empty());
+        assert_ne!(root.blocks.len(), 0);
         assert!(root.total_files() >= 3);
     }
 
@@ -402,7 +402,7 @@ mod tests {
 
         assert_eq!(root.version, RootVersion::V2);
         assert!(root.header.is_some());
-        assert!(!root.blocks.is_empty());
+        assert_ne!(root.blocks.len(), 0);
         assert!(root.total_files() >= 3);
     }
 
@@ -412,7 +412,7 @@ mod tests {
 
         assert_eq!(root.version, RootVersion::V3);
         assert!(root.header.is_some());
-        assert!(!root.blocks.is_empty());
+        assert_ne!(root.blocks.len(), 0);
         assert!(root.total_files() >= 3);
     }
 
@@ -422,7 +422,7 @@ mod tests {
 
         assert_eq!(root.version, RootVersion::V4);
         assert!(root.header.is_some());
-        assert!(!root.blocks.is_empty());
+        assert_ne!(root.blocks.len(), 0);
         assert!(root.total_files() >= 3);
     }
 

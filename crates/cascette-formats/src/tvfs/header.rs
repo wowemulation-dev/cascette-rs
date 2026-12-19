@@ -10,16 +10,14 @@ pub const TVFS_FLAG_INCLUDE_CKEY: u32 = 0x01;
 ///
 /// When set, the header includes 8 additional bytes for the EST table
 /// offset and size fields (46-byte header instead of 38-byte).
-/// Agent.exe (`tact::FileManifestReader::ParseHeader` at 0x6cea7f) checks
-/// `flags & 2` for this purpose.
 pub const TVFS_FLAG_ENCODING_SPEC: u32 = 0x02;
 /// Patch support enabled
 pub const TVFS_FLAG_PATCH_SUPPORT: u32 = 0x04;
 
 /// Legacy alias for [`TVFS_FLAG_ENCODING_SPEC`]
 ///
-/// Bit 0x02 was previously documented as "write support" but Agent.exe
-/// uses it to indicate the encoding spec table is present. Use
+/// Bit 0x02 was previously documented as "write support" but is used
+/// to indicate the encoding spec table is present. Use
 /// `TVFS_FLAG_ENCODING_SPEC` instead.
 #[deprecated(note = "use TVFS_FLAG_ENCODING_SPEC instead")]
 pub const TVFS_FLAG_WRITE_SUPPORT: u32 = TVFS_FLAG_ENCODING_SPEC;
@@ -36,13 +34,13 @@ pub struct TvfsHeader {
     /// Format version (always 1)
     pub format_version: u8,
 
-    /// Header size (38 without EST, 46 with EST)
+    /// Header size (at least 38 without EST, 46 with EST)
     pub header_size: u8,
 
-    /// EKey size (always 9)
+    /// EKey size (1..=16, typically 9)
     pub ekey_size: u8,
 
-    /// PKey size (always 9)
+    /// PKey size (1..=16, typically 9)
     pub pkey_size: u8,
 
     /// Format flags
@@ -120,24 +118,27 @@ impl TvfsHeader {
             return Err(TvfsError::UnsupportedVersion(self.format_version));
         }
 
-        let expected_header_size = if self.flags & TVFS_FLAG_ENCODING_SPEC != 0 {
+        let minimum_header_size = if self.flags & TVFS_FLAG_ENCODING_SPEC != 0 {
             46
         } else {
             38
         };
-        if self.header_size != expected_header_size {
+        if self.header_size < minimum_header_size {
             return Err(TvfsError::InvalidHeaderSize {
                 got: self.header_size,
-                expected: expected_header_size,
+                expected: minimum_header_size,
             });
         }
 
-        if self.ekey_size != 9 || self.pkey_size != 9 {
+        if !(1..=16).contains(&self.ekey_size) || !(1..=16).contains(&self.pkey_size) {
             return Err(TvfsError::InvalidKeySize {
                 ekey: self.ekey_size,
                 pkey: self.pkey_size,
             });
         }
+
+        // Upper flag bits are unknown but tolerated by the client; only the
+        // known flag bits change the header/table layout.
 
         Ok(())
     }

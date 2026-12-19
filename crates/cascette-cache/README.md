@@ -4,48 +4,52 @@ Multi-layer caching infrastructure for NGDP/CDN content.
 
 ## Status
 
-Working implementation with support for both native and WASM platforms.
+Native cache backends (memory, disk, multi-layer, NGDP-specific) are
+implemented and covered by unit tests. The CDN client uses `reqwest` with
+endpoint failover, retries, and HTTP range requests. WASM backends
+(`LocalStorage`, `IndexedDB`) compile for `wasm32-unknown-unknown` but are not
+exercised by browser tests in CI.
 
 ## Platform Support
 
 | Platform | Status | Cache Backends |
 |----------|--------|----------------|
-| Native (Linux, macOS, Windows) | Full support | Memory, Disk, Multi-layer, NGDP-specific |
-| WASM (Browser) | Basic support | LocalStorage, IndexedDB |
+| Native (Linux, macOS, Windows) | Implemented | Memory, Disk, Multi-layer, NGDP-specific |
+| WASM (Browser) | Compile-checked | LocalStorage, IndexedDB |
 
 ## Features
 
 ### Cross-Platform
 
-- `AsyncCache` trait for unified cache interface
-- Type-safe cache keys for different NGDP content types
+- `AsyncCache` trait for a unified cache interface
+- Typed cache keys for different NGDP content types
 - TTL-based expiration policies
 - Cache statistics and metrics
-- Memory pooling optimized for NGDP file size classes
+- Memory pooling with NGDP file size classes
 
 ### Native Only
 
 - L1 memory cache with LRU eviction and size-based limits
-- L2 disk cache with fsync durability and atomic writes
-- Multi-layer cache combining L1 memory and L2 disk
+- L2 disk cache with atomic writes and fsync on Unix
+- Multi-layer cache with automatic promotion from lower layers on hit
+  (`OnHit`, `AfterNHits`, frequency, or age strategies)
 - NGDP-specific caches: resolution, content-addressed, BLTE block, archive range
-- Validation hooks for MD5, Jenkins96, and TACT key verification
-- Zero-copy data structures with reference counting
-- Streaming interfaces for large file handling
+- Validation hooks: MD5 content validation, Jenkins96 hash validation, and
+  encoding-key validation (MD5 of encoded bytes)
+- Streaming chunk processing with per-chunk validation
 - SIMD-optimized hash operations (SSE2, SSE4.1, AVX2, AVX-512)
-- CDN integration with retry logic and range requests
+- CDN integration with endpoint failover, retries, and range requests
 - Atomic metrics for hit rates and performance tracking
+- Background memory manager using system memory pressure from `sysinfo`
 
 ### WASM Only
 
 - LocalStorage cache for small protocol data (~5-10MB browser limit)
-- IndexedDB cache for larger content (~50MB+, unlimited with permission)
+- IndexedDB cache for larger content
 - Base64 encoding for binary data storage
 - Lazy expiration checking on reads
 
 ## Cache Backends
-
-### Native Backends
 
 | Backend | Use Case | Capacity |
 |---------|----------|----------|
@@ -56,44 +60,22 @@ Working implementation with support for both native and WASM platforms.
 | `ContentAddressedCache` | Content-keyed storage | Memory-based |
 | `BlteBlockCache` | BLTE block caching | Memory-based |
 | `ArchiveCache` | Archive range caching | Memory-based |
-
-### WASM Backends
-
-| Backend | Use Case | Capacity |
-|---------|----------|----------|
 | `LocalStorageCache` | Protocol responses, configs | ~5-10MB (browser limit) |
 | `IndexedDbCache` | Larger content files | ~50MB+ (with user permission) |
 
-## Modules
+## Known Limitations
 
-### Cross-Platform
-
-- `key` - Type-safe cache keys for NGDP content types
-- `config` - Cache configuration and eviction policies
-- `stats` - Cache statistics (uses timestamps for cross-platform compatibility)
-- `traits` - Async cache traits
-- `error` - Error types
-- `pool` - Memory pooling with NGDP size classes
-- `simd` - SIMD operations (stubs on WASM)
-- `game_optimized` - Cache access pattern analysis
-
-### Native Only
-
-- `memory_cache` - L1 memory cache with LRU eviction
-- `disk_cache` - L2 disk cache with atomic writes
-- `multi_layer` - Combined L1/L2 caching
-- `ngdp` - NGDP resolution, content-addressed, BLTE block, and archive caches
-- `validation` - Content validation hooks (MD5, Jenkins96, TACT keys)
-- `streaming` - Chunk-based streaming for large files
-- `zerocopy` - Zero-copy data structures and buffer pools
-- `cdn` - CDN client integration with retry and range requests
-- `memory` - Memory pool management
-- `integration` - Format integration utilities
-
-### WASM Only
-
-- `local_storage_cache` - Browser LocalStorage backend
-- `indexed_db_cache` - Browser IndexedDB backend
+- Disk cache entries are discovered lazily on access after a restart by probing
+  the deterministic path for each key. TTL, creation time, and access counts
+  reset for entries that were not touched since restart. Background cleanup only
+  observes entries that have been added to the in-memory index.
+- `StreamingProcessor::process_stream` returns all chunks in a `Vec`. It does
+  not spill chunks to disk or to a cache, so peak memory use is the size of the
+  processed content. `max_buffered_chunks` does not truncate the result.
+- Memory pool tuning logs recommendations; pool capacities are fixed per size
+  class. Memory pressure responses shrink or clear pools.
+- Zero-copy entries expose immutable `Bytes`; mutable access is not supported.
+- WASM backends have no browser test harness in CI.
 
 ## Usage
 
@@ -143,13 +125,16 @@ ls_cache.put(key.clone(), Bytes::from("data")).await?;
 ### All Platforms
 
 - `async-trait` - Async trait support
-- `bytes` - Zero-copy byte buffers
+- `bytes` - Reference-counted byte buffers
 - `serde` - Serialization
 - `cascette-crypto` - Hash functions (MD5, Jenkins96)
 
 ### Native Only
 
-- `tokio` - Async runtime (full features)
+- `tokio` - Async runtime (time, sync, io-util features)
+- `reqwest` - HTTP client for CDN fetches
+- `rustls` - TLS provider for `reqwest`
+- `sysinfo` - System memory pressure detection
 - `dashmap` - Concurrent hashmap
 - `cascette-formats` - NGDP format types
 

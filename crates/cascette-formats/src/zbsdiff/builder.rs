@@ -557,7 +557,7 @@ mod tests {
         let patch = builder.build().expect("build() should succeed");
 
         let result = apply_patch_memory(&[], &patch).expect("apply should succeed");
-        assert!(result.is_empty());
+        assert_eq!(result.len(), 0);
     }
 
     #[test]

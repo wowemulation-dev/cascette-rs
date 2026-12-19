@@ -1,21 +1,21 @@
 //! Keyring Config file format implementation
 //!
 //! Keyring Config files contain encryption keys for decrypting protected CASC content.
-//! Each entry maps an 8-byte key ID to a 16-byte encryption key. Agent.exe uses these
-//! keys via its `tact::KeyGetter::LoadKeyring` function for Salsa20 decryption of BLTE
-//! encrypted blocks.
+//! Each entry maps an 8-byte key ID to a 16-byte encryption key used for Salsa20
+//! decryption of BLTE encrypted blocks.
 //!
 //! Keyring config hashes are referenced in the Ribbit versions response `KeyRing` column,
 //! not in build configs. The config is fetched from CDN using the standard config path.
 
 use std::io::{BufRead, BufReader, Read, Write};
 
-use super::{is_valid_md5_hex, parse_line};
+use super::is_valid_key;
 
 /// Keyring Configuration containing encryption key entries
 ///
-/// Format: `key-{KEY_ID_HEX} = {KEY_VALUE_HEX}` per line, where KEY_ID is 16 hex
-/// chars (8 bytes) and KEY_VALUE is 32 hex chars (16 bytes).
+/// Format: `key-{KEY_ID_HEX} = {KEY_VALUE_HEX}` per line. Key IDs are
+/// 4-16 bytes (8-32 hex chars) and key values are 1-16 bytes (2-32 hex
+/// chars).
 #[derive(Debug, Clone)]
 pub struct KeyringConfig {
     /// Ordered list of keyring entries
@@ -25,14 +25,23 @@ pub struct KeyringConfig {
 /// A single encryption key entry from the keyring
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyringEntry {
-    /// 8-byte key identifier as 16 hex characters (lowercase)
+    /// Key identifier as 8-32 lowercase hex characters (4-16 bytes)
     pub key_id: String,
-    /// 16-byte encryption key as 32 hex characters (lowercase)
+    /// Encryption key as 2-32 lowercase hex characters (1-16 bytes)
     pub key_value: String,
 }
 
 /// Key ID prefix in config files
 const KEY_PREFIX: &str = "key-";
+
+/// Validate a non-empty even-length hex string within the byte range.
+fn is_valid_short_hex(value: &str, min_bytes: usize, max_bytes: usize) -> bool {
+    let len = value.len();
+    len >= min_bytes * 2
+        && len <= max_bytes * 2
+        && len.is_multiple_of(2)
+        && value.chars().all(|c| c.is_ascii_hexdigit())
+}
 
 impl KeyringConfig {
     /// Create a new empty `KeyringConfig`
@@ -56,18 +65,25 @@ impl KeyringConfig {
                 continue;
             }
 
-            if let Some((key, value)) = parse_line(line) {
-                // Keys must start with "key-"
-                let Some(key_id) = key.strip_prefix(KEY_PREFIX) else {
-                    continue;
-                };
-
-                // Normalize to lowercase for consistent lookups
-                let key_id = key_id.to_ascii_lowercase();
-                let key_value = value.to_ascii_lowercase();
-
-                entries.push(KeyringEntry { key_id, key_value });
+            // Agent.exe accepts both `key-<hex> = <hex>` and
+            // `key-<hex>=<hex>` forms; trim optional whitespace around '='.
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.trim();
+            if !is_valid_key(key) {
+                continue;
             }
+            let Some(key_id) = key.strip_prefix(KEY_PREFIX) else {
+                continue;
+            };
+
+            // Normalize to lowercase for consistent lookups
+            let key_id = key_id.to_ascii_lowercase();
+            let key_value = value.to_ascii_lowercase();
+
+            entries.push(KeyringEntry { key_id, key_value });
         }
 
         Ok(Self { entries })
@@ -90,9 +106,14 @@ impl KeyringConfig {
 
     /// Validate the keyring configuration
     pub fn validate(&self) -> Result<(), ValidationError> {
+        let mut seen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+
         for (i, entry) in self.entries.iter().enumerate() {
-            // Key ID must be 16 hex characters (8 bytes)
-            if entry.key_id.len() != 16 {
+            // Key ID must be 8-32 hex chars (4-16 bytes, even length)
+            if entry.key_id.len() < 8
+                || entry.key_id.len() > 32
+                || !entry.key_id.len().is_multiple_of(2)
+            {
                 return Err(ValidationError::IdLength {
                     index: i,
                     actual: entry.key_id.len(),
@@ -105,12 +126,25 @@ impl KeyringConfig {
                 });
             }
 
-            // Key value must be a valid 32-char hex string (16 bytes)
-            if !is_valid_md5_hex(&entry.key_value) {
+            // Key value must be 2-32 hex chars (1-16 bytes, even length)
+            if !is_valid_short_hex(&entry.key_value, 1, 16) {
                 return Err(ValidationError::KeyValue {
                     index: i,
                     key_id: entry.key_id.clone(),
                 });
+            }
+
+            match seen.get(entry.key_id.as_str()) {
+                Some(&existing) if existing != entry.key_value.as_str() => {
+                    return Err(ValidationError::DuplicateKeyId {
+                        index: i,
+                        key_id: entry.key_id.clone(),
+                    });
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert(entry.key_id.as_str(), entry.key_value.as_str());
+                }
             }
         }
 
@@ -145,10 +179,17 @@ impl KeyringConfig {
 
     /// Look up a key by its numeric u64 key ID
     ///
-    /// Returns the 32-char hex key value if found.
+    /// Returns the hex key value if found. Matches both 16-char (8-byte)
+    /// IDs and shorter key IDs whose numeric value equals `id`.
     pub fn get_key_by_id(&self, id: u64) -> Option<&str> {
         let hex_id = format!("{id:016x}");
-        self.get_key(&hex_id)
+        if let Some(value) = self.get_key(&hex_id) {
+            return Some(value);
+        }
+        self.entries
+            .iter()
+            .find(|e| e.key_id.len() <= 16 && u64::from_str_radix(&e.key_id, 16).ok() == Some(id))
+            .map(|e| e.key_value.as_str())
     }
 
     /// Add a key entry
@@ -171,15 +212,18 @@ impl Default for KeyringConfig {
 /// Keyring config validation errors
 #[derive(Debug, thiserror::Error)]
 pub enum ValidationError {
-    /// Key ID has wrong length (expected 16 hex chars)
-    #[error("entry {index}: key ID must be 16 hex chars, got {actual}")]
+    /// Key ID has wrong length (expected 8-32 hex chars, 4-16 bytes)
+    #[error("entry {index}: key ID must be 8-32 hex chars (4-16 bytes), got {actual} hex chars")]
     IdLength { index: usize, actual: usize },
     /// Key ID contains non-hex characters
     #[error("entry {index}: key ID is not valid hex: {value}")]
     IdFormat { index: usize, value: String },
-    /// Key value is not a valid 32-char hex string
-    #[error("entry {index} (key {key_id}): key value must be 32 hex chars")]
+    /// Key value is not a valid 2-32 char hex string (1-16 bytes)
+    #[error("entry {index} (key {key_id}): key value must be 2-32 hex chars (1-16 bytes)")]
     KeyValue { index: usize, key_id: String },
+    /// Duplicate key ID with a different key value
+    #[error("entry {index}: duplicate key ID {key_id} with a different key value")]
+    DuplicateKeyId { index: usize, key_id: String },
 }
 
 impl crate::CascFormat for KeyringConfig {
@@ -202,6 +246,18 @@ mod tests {
         let data = b"key-4eb4869f95f23b53 = c9316739348dcc033aa8112f9a3acf5d\n";
         let config = KeyringConfig::parse(&data[..]).unwrap();
 
+        assert_eq!(config.len(), 1);
+        assert_eq!(config.entries()[0].key_id, "4eb4869f95f23b53");
+        assert_eq!(
+            config.entries()[0].key_value,
+            "c9316739348dcc033aa8112f9a3acf5d"
+        );
+    }
+
+    #[test]
+    fn test_parse_without_spaces_around_equals() {
+        let data = b"key-4eb4869f95f23b53=c9316739348dcc033aa8112f9a3acf5d\n";
+        let config = KeyringConfig::parse(&data[..]).unwrap();
         assert_eq!(config.len(), 1);
         assert_eq!(config.entries()[0].key_id, "4eb4869f95f23b53");
         assert_eq!(
@@ -302,7 +358,7 @@ mod tests {
         config.add_entry("short", "c9316739348dcc033aa8112f9a3acf5d");
 
         let err = config.validate().unwrap_err();
-        assert!(err.to_string().contains("16 hex chars"));
+        assert!(err.to_string().contains("8-32 hex chars"));
     }
 
     #[test]
@@ -311,7 +367,34 @@ mod tests {
         config.add_entry("4eb4869f95f23b53", "tooshort");
 
         let err = config.validate().unwrap_err();
-        assert!(err.to_string().contains("32 hex chars"));
+        assert!(err.to_string().contains("2-32 hex chars"));
+    }
+
+    #[test]
+    fn test_validate_accepts_variable_lengths() {
+        let mut config = KeyringConfig::new();
+        // 4-byte ID (8 hex), 8-byte value (16 hex)
+        config.add_entry("aabbccdd", "0123456789abcdef");
+        // 16-byte ID (32 hex), 1-byte value (2 hex)
+        config.add_entry("00112233445566778899aabbccddeeff", "ab");
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn test_validate_rejects_duplicate_different_value() {
+        let mut config = KeyringConfig::new();
+        config.add_entry("4eb4869f95f23b53", "c9316739348dcc033aa8112f9a3acf5d");
+        config.add_entry("4eb4869f95f23b53", "00000000000000000000000000000000");
+        let err = config.validate().unwrap_err();
+        assert!(err.to_string().contains("duplicate key ID"));
+    }
+
+    #[test]
+    fn test_validate_allows_duplicate_same_value() {
+        let mut config = KeyringConfig::new();
+        config.add_entry("4eb4869f95f23b53", "c9316739348dcc033aa8112f9a3acf5d");
+        config.add_entry("4eb4869f95f23b53", "c9316739348dcc033aa8112f9a3acf5d");
+        assert!(config.validate().is_ok());
     }
 
     #[test]
@@ -347,10 +430,10 @@ mod tests {
     #[test]
     fn test_is_empty() {
         let config = KeyringConfig::new();
-        assert!(config.is_empty());
+        assert_eq!(config.len(), 0);
 
         let mut config2 = KeyringConfig::new();
         config2.add_entry("4eb4869f95f23b53", "c9316739348dcc033aa8112f9a3acf5d");
-        assert!(!config2.is_empty());
+        assert_ne!(config2.len(), 0);
     }
 }

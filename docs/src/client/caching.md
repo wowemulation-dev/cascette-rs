@@ -1,7 +1,7 @@
 # CDN Content Caching
 
 The `cascette-cache` crate provides multi-layer caching for NGDP/CDN content.
-It optimizes network bandwidth and latency by caching frequently accessed data
+It reduces network bandwidth and latency by caching frequently accessed data
 at multiple levels.
 
 ## Architecture
@@ -22,21 +22,40 @@ graph TD
 
 ### L1: Memory Cache
 
-Fast in-memory cache with LRU eviction:
+In-memory cache with LRU eviction:
 
 - Immediate access for hot data
-- Size-based eviction when memory limit reached
-- TTL-based expiration for stale data
-- Zero-copy data sharing with `bytes::Bytes`
+- Size-based eviction when the memory limit is reached
+- TTL-based expiration
+- Shared immutable data through `bytes::Bytes`
 
 ### L2: Disk Cache
 
 Persistent disk cache for larger datasets:
 
 - Survives application restarts
-- Atomic writes with fsync for durability
+- Atomic writes with fsync on Unix
 - Configurable storage limits
 - Asynchronous I/O with tokio
+
+On restart, the in-memory index starts empty. Entries are discovered on first
+`get()` by probing the deterministic file path for the key. TTL, creation time,
+and access counts reset for entries that are not accessed after restart.
+Background cleanup only observes entries that have been added to the in-memory
+index.
+
+### Promotion
+
+`MultiLayerCacheImpl::get()` promotes lower-layer hits to L1 according to the
+configured `PromotionStrategy`:
+
+- `OnHit` promotes on the first lower-layer hit
+- `AfterNHits(n)` promotes after `n` tracked accesses
+- `FrequencyBased` promotes when tracked access frequency reaches a threshold
+- `AgeBased` promotes after a minimum tracked age
+- `Manual` disables automatic promotion; use `promote()`
+
+Promotion copies the value into L1 synchronously in the lookup path.
 
 ## NGDP-Specific Caches
 
@@ -44,37 +63,22 @@ The crate provides specialized caches for NGDP content types:
 
 ### Resolution Cache
 
-Caches the NGDP resolution chain:
-
-```
-Root File → Content Key
-Content Key → Encoding Key
-Encoding Key → CDN Location
-```
+Caches the NGDP resolution chain.
 
 ### Content-Addressed Cache
 
-Stores content by its MD5 hash (ContentKey):
-
-- Automatic validation on retrieval
-- Deduplication across builds
-- Supports partial content access
+Stores content by its MD5 hash (`ContentKey`) with optional validation on
+retrieval and deduplication across builds.
 
 ### BLTE Block Cache
 
-Caches individual BLTE blocks for large files:
-
-- Enables partial file access without full download
-- Block-level validation
-- Decompressed and raw block storage
+Caches individual BLTE blocks for large files, enabling partial file access
+without a full download.
 
 ### Archive Range Cache
 
-Caches byte ranges from CDN archives:
-
-- Coalesces nearby requests into larger ranges
-- Reduces CDN round-trips
-- Supports range request optimization
+Caches byte ranges from CDN archives. Range requests are coalesced when
+supported by the caller.
 
 ## Memory Pooling
 
@@ -88,143 +92,112 @@ classes optimized for these patterns:
 | Large | < 8 MB | Textures, models |
 | Huge | > 8 MB | Large archives, cinematics |
 
-Benefits:
-- Reduced allocation overhead
-- Better memory locality
-- Thread-local pools for zero-contention
+`BackgroundMemoryManager` reads system memory pressure through `sysinfo`. When
+pressure exceeds `memory_pressure_threshold`, configured responses shrink pool
+retention, clear pools, or log a warning. Pool sizing recommendations from
+`tune_pool_size` are logged; capacities remain fixed per size class.
 
 ## Content Validation
 
-All cached content is validated on retrieval:
+Validation hooks run when configured by the caller:
 
-### MD5 Validation
+- `Md5ValidationHooks` compares `MD5(data)` against `ContentKey`
+- `NgdpValidationHooks::validate_jenkins96` compares Jenkins96 hash values
+- `NgdpValidationHooks::validate_encoding_key` compares the MD5 of the encoded
+  bytes against `EncodingKey`
 
-Content keys are MD5 hashes of the data:
-
-```rust
-let content_key = ContentKey::from_data(&data);
-// Cache validates: MD5(data) == content_key
-```
-
-### Jenkins96 Validation
-
-Archive indices use Jenkins96 for fast hashing:
-
-```rust
-let hash = Jenkins96::hash(path.as_bytes());
-// Validates archive index lookups
-```
-
-### TACT Key Validation
-
-Encrypted content requires TACT key verification before decryption.
+`ValidationHooks` implementations control whether validation runs and how
+failures are recorded.
 
 ## SIMD Optimizations
 
 Hash operations use SIMD acceleration when available:
 
-| Instruction Set | Vector Width | Speedup |
-|-----------------|--------------|---------|
-| SSE2 | 128-bit | 2x |
-| SSE4.1 | 128-bit | 2x |
-| AVX2 | 256-bit | 4x |
-| AVX-512 | 512-bit | 8x |
+| Instruction Set | Vector Width |
+|-----------------|--------------|
+| SSE2 | 128-bit |
+| SSE4.1 | 128-bit |
+| AVX2 | 256-bit |
+| AVX-512 | 512-bit |
 
-Runtime CPU detection selects the best available implementation.
+Runtime CPU detection selects the implementation. Non-x86_64 platforms use
+scalar fallbacks.
 
 ## Configuration
 
-### Memory Cache
+Actual configuration types are in `cascette_cache::config`:
 
 ```rust
 MemoryCacheConfig {
-    max_size: 256 * 1024 * 1024,  // 256 MB limit
-    ttl: Duration::from_secs(3600), // 1 hour TTL
-    eviction_batch_size: 100,      // Evict 100 items at a time
+    max_entries: 10_000,
+    max_memory_bytes: Some(256 * 1024 * 1024),
+    default_ttl: Some(Duration::from_secs(3600)),
+    ..MemoryCacheConfig::default()
 }
-```
 
-### Disk Cache
-
-```rust
 DiskCacheConfig {
     cache_dir: PathBuf::from("/var/cache/cascette"),
-    max_size: 10 * 1024 * 1024 * 1024, // 10 GB limit
-    sync_writes: true,                  // fsync after writes
+    max_disk_bytes: Some(10 * 1024 * 1024 * 1024),
+    default_ttl: Some(Duration::from_secs(24 * 3600)),
+    ..DiskCacheConfig::default()
 }
 ```
 
-### Multi-Layer
-
-```rust
-MultiLayerConfig {
-    l1: MemoryCacheConfig::default(),
-    l2: DiskCacheConfig::default(),
-    write_through: true,  // Write to both layers
-    promote_on_hit: true, // Copy L2 hits to L1
-}
-```
+Use `MemoryCacheConfig::with_max_memory` and
+`DiskCacheConfig::with_max_disk_usage` to set byte limits.
 
 ## CDN Integration
 
-The cache integrates with CDN clients for miss handling:
+The `cdn` module provides a `reqwest`-based CDN client with endpoint failover,
+retries, and HTTP byte-range requests:
 
-```mermaid
-sequenceDiagram
-    participant App
-    participant L1 as Memory Cache
-    participant L2 as Disk Cache
-    participant CDN
+- `CdnClient::fetch_content`, `fetch_encoding`, and `fetch_config` fetch full
+  objects and try configured CDN URLs in order.
+- `CdnClient::fetch_archive_range` sends an HTTP `Range` header and accepts
+  either `206 Partial Content` or a full `200` response that covers the range.
+- Retries use exponential backoff starting at 100 ms (capped by attempt count).
+- `CdnBackedCache` wrappers combine a cache with CDN fallback on misses.
 
-    App->>L1: get(key)
-    alt L1 Hit
-        L1-->>App: data
-    else L1 Miss
-        L1->>L2: get(key)
-        alt L2 Hit
-            L2-->>L1: data
-            L1-->>App: data
-        else L2 Miss
-            L2->>CDN: fetch(key)
-            CDN-->>L2: data
-            L2-->>L1: data
-            L1-->>App: data
-        end
-    end
-```
-
-Features:
-- Automatic CDN fallback on cache miss
-- Retry logic with exponential backoff
-- Multiple CDN endpoint failover
-- Range request support for partial content
+The native `CdnClient` requires the `ring` rustls provider. It installs the
+provider on construction if none is set.
 
 ## Streaming
 
-Large files are processed in chunks to avoid memory exhaustion:
+`StreamingProcessor::process_stream` reads an async reader in fixed-size chunks
+and validates each chunk when enabled:
 
 ```rust
 StreamingConfig {
-    chunk_size: 64 * 1024,      // 64 KB chunks
-    max_buffered_chunks: 16,    // 1 MB max buffer
-    validate_chunks: true,      // Validate each chunk
+    chunk_size: 64 * 1024,
+    max_buffered_chunks: 16,
+    validate_chunks: true,
+    min_chunk_size: 1024,
 }
 ```
 
-Streaming enables:
-- Processing files larger than available memory
-- Progressive validation during download
-- Early error detection
+`process_stream` returns all chunks in a `Vec`. It does not spill chunks to
+disk or to a cache, so peak memory use equals the input size.
+`max_buffered_chunks` does not truncate the result.
 
 ## Metrics
 
 The cache tracks performance metrics:
 
 - Hit rate (L1, L2, overall)
-- Miss rate and CDN fallback frequency
-- Eviction counts and reasons
+- Miss rate and CDN retry counts
+- Eviction counts
 - Memory and disk usage
-- Validation success/failure rates
+- Validation success and failure rates
+
+## Limitations
+
+- The disk cache index is built lazily after restart; metadata for untouched
+  files is not restored.
+- Streaming APIs buffer all chunks in memory.
+- Memory pool capacities are fixed per size class.
+- Zero-copy entries are immutable; `try_mut` returns `None`.
+- WASM backends compile for `wasm32-unknown-unknown` but do not have browser
+  tests in CI.
 
 ## References
 

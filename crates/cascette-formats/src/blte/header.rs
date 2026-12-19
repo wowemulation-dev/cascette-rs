@@ -24,8 +24,8 @@ pub enum HeaderFlags {
     /// Extended chunk info (40 bytes per chunk):
     /// compressed_size(4) + decompressed_size(4) + checksum(16) + decompressed_checksum(16)
     ///
-    /// Only observed in the Avowed (aqua) product. Not present in Agent.exe
-    /// 3.13.3 (WoW/Battle.net). Documented on WoWDev wiki as "Block v0x10".
+    /// Only observed in the Avowed (aqua) product. Not used by WoW or
+    /// Battle.net products. Documented on WoWDev wiki as "Block v0x10".
     Extended = 0x10,
 }
 
@@ -83,7 +83,30 @@ impl BinRead for BlteHeader {
 
         // Read extended header if present
         let extended = if header_size > 0 {
-            Some(ExtendedHeader::read_options(reader, endian, ())?)
+            if header_size < 12 {
+                return Err(binrw::Error::Custom {
+                    pos: 0,
+                    err: Box::new(BlteError::InvalidHeaderSize(header_size)),
+                });
+            }
+            let extended = ExtendedHeader::read_options(reader, endian, ())?;
+            if extended.chunk_count == 0 {
+                return Err(binrw::Error::Custom {
+                    pos: 0,
+                    err: Box::new(BlteError::InvalidChunkCount(0)),
+                });
+            }
+            let expected_size = 12
+                + usize::try_from(extended.chunk_count)
+                    .unwrap_or(usize::MAX)
+                    .saturating_mul(extended.flags.chunk_info_size());
+            if expected_size != header_size as usize {
+                return Err(binrw::Error::Custom {
+                    pos: 0,
+                    err: Box::new(BlteError::InvalidHeaderSize(header_size)),
+                });
+            }
+            Some(extended)
         } else {
             None
         };
@@ -218,21 +241,53 @@ impl BlteHeader {
 }
 
 /// Extended header for multi-chunk files
-#[derive(Debug, Clone, BinRead)]
-#[br(big)]
-#[allow(clippy::cast_possible_truncation)]
+#[derive(Debug, Clone)]
 pub struct ExtendedHeader {
     /// Flags indicating chunk info format
-    #[br(map = |x: u8| HeaderFlags::from_byte(x).expect("valid header flags byte"))]
     pub flags: HeaderFlags,
 
     /// 24-bit chunk count (big-endian)
-    #[br(map = |x: [u8; 3]| u32::from_be_bytes([0, x[0], x[1], x[2]]))]
     pub chunk_count: u32,
 
     /// Chunk information table
-    #[br(count = chunk_count, args { inner: (flags,) })]
     pub chunk_infos: Vec<ChunkInfo>,
+}
+
+impl BinRead for ExtendedHeader {
+    type Args<'a> = ();
+
+    fn read_options<R: Read + Seek>(
+        reader: &mut R,
+        _endian: binrw::Endian,
+        _args: Self::Args<'_>,
+    ) -> BinResult<Self> {
+        let flags_byte = u8::read_options(reader, binrw::Endian::Big, ())?;
+        let flags = HeaderFlags::from_byte(flags_byte).ok_or_else(|| binrw::Error::Custom {
+            pos: 0,
+            err: Box::new(BlteError::InvalidHeader(format!(
+                "unknown BLTE header flags 0x{flags_byte:02X}"
+            ))),
+        })?;
+
+        let mut count_bytes = [0u8; 3];
+        reader.read_exact(&mut count_bytes)?;
+        let chunk_count = u32::from_be_bytes([0, count_bytes[0], count_bytes[1], count_bytes[2]]);
+
+        let mut chunk_infos = Vec::new();
+        for _ in 0..chunk_count {
+            chunk_infos.push(ChunkInfo::read_options(
+                reader,
+                binrw::Endian::Big,
+                (flags,),
+            )?);
+        }
+
+        Ok(Self {
+            flags,
+            chunk_count,
+            chunk_infos,
+        })
+    }
 }
 
 impl BinWrite for ExtendedHeader {
@@ -358,10 +413,22 @@ impl ChunkInfo {
         let key = ContentKey::from_data(&compressed);
         let checksum = *key.as_bytes();
 
+        // Frame chunks created from raw payload bytes may not carry an
+        // explicit decompressed size; compute the actual inner size.
+        let decompressed_size = if chunk.mode == crate::blte::CompressionMode::Frame
+            && chunk.expected_decompressed_size().is_none()
+        {
+            chunk
+                .decompress(0)
+                .map_or_else(|_| chunk.decompressed_size(), |data| data.len())
+        } else {
+            chunk.decompressed_size()
+        };
+
         Self {
             // Safe cast: BLTE chunks are limited to reasonable sizes
             compressed_size: compressed.len() as u32,
-            decompressed_size: chunk.decompressed_size() as u32,
+            decompressed_size: decompressed_size as u32,
             checksum,
             decompressed_checksum: None,
         }
@@ -384,7 +451,7 @@ impl ChunkInfo {
         Self {
             // Safe cast: BLTE chunks are limited to reasonable sizes
             compressed_size: compressed.len() as u32,
-            decompressed_size: chunk.decompressed_size() as u32,
+            decompressed_size: decompressed.len() as u32,
             checksum,
             decompressed_checksum,
         }
@@ -477,8 +544,8 @@ mod tests {
 
         // Read back
         let mut read_cursor = Cursor::new(&buffer);
-        let read_header =
-            ExtendedHeader::read(&mut read_cursor).expect("Test operation should succeed");
+        let read_header = ExtendedHeader::read_options(&mut read_cursor, binrw::Endian::Big, ())
+            .expect("Test operation should succeed");
 
         assert_eq!(read_header.flags, HeaderFlags::Extended);
         assert_eq!(read_header.chunk_count, 1);

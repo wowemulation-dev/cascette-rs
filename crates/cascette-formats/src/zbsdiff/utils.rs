@@ -371,7 +371,7 @@ mod tests {
         let block = ControlBlock::with_entries(entries.clone()).expect("Operation should succeed");
         assert_eq!(block.entries.len(), 2);
         assert_eq!(block.total_output_size(), 35); // 10+5 + 0+20
-        assert!(!block.is_empty());
+        assert_ne!(block.entries.len(), 0);
     }
 
     #[test]
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn test_control_block_empty() {
         let empty_block = ControlBlock::new();
-        assert!(empty_block.is_empty());
+        assert_eq!(empty_block.entries.len(), 0);
         assert!(empty_block.validate().is_err());
 
         // Empty compressed data should fail

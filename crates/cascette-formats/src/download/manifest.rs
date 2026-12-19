@@ -1,12 +1,16 @@
 //! Main download manifest implementation with entries-first parsing
 
+use std::collections::HashMap;
+use std::io::Cursor;
+
+use binrw::{BinRead, BinWrite};
+
 use crate::download::entry::DownloadFileEntry;
 use crate::download::error::{DownloadError, Result};
 use crate::download::header::DownloadHeader;
 use crate::download::priority::{PriorityAnalysis, analyze_priorities};
 use crate::download::tag::DownloadTag;
-use binrw::{BinRead, BinWrite};
-use std::io::Cursor;
+use crate::install::tag::TagType;
 
 /// Complete download manifest with header, entries, and tags
 ///
@@ -205,6 +209,148 @@ impl DownloadManifest {
             .collect()
     }
 
+    /// Get entries matching a tag query with OR-within-group, AND-between-groups logic.
+    ///
+    /// Tag query logic:
+    /// 1. Tags are grouped by `TagType` (Platform, Architecture, Locale, etc.)
+    /// 2. Within each group: bitmasks are OR'd (entry matches if ANY tag in group matches)
+    /// 3. Between groups: bitmasks are AND'd (entry must match ALL groups)
+    ///
+    /// Tags not found in the manifest are silently ignored within their group.
+    /// If an entire group resolves to no tags, that group is skipped.
+    pub fn entries_by_tag_query(&self, tag_names: &[&str]) -> Vec<(usize, &DownloadFileEntry)> {
+        if tag_names.is_empty() {
+            return self.entries.iter().enumerate().collect();
+        }
+
+        // Group requested tags by TagType
+        let mut groups: HashMap<TagType, Vec<&DownloadTag>> = HashMap::new();
+        for name in tag_names {
+            if let Some(tag) = self.tags.iter().find(|t| t.name == *name) {
+                groups.entry(tag.tag_type).or_default().push(tag);
+            }
+        }
+
+        if groups.is_empty() {
+            return Vec::new();
+        }
+
+        let entry_count = self.entries.len();
+        let mask_len = entry_count.div_ceil(8);
+
+        // Start with all bits set (AND identity)
+        let mut result_mask = vec![0xFFu8; mask_len];
+
+        for group_tags in groups.values() {
+            // OR within group
+            let mut group_mask = vec![0u8; mask_len];
+            for tag in group_tags {
+                for (gm, tb) in group_mask.iter_mut().zip(tag.bit_mask.iter()) {
+                    *gm |= tb;
+                }
+            }
+
+            // AND between groups
+            for (rm, gm) in result_mask.iter_mut().zip(group_mask.iter()) {
+                *rm &= gm;
+            }
+        }
+
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                let byte_index = index / 8;
+                let bit_offset = index % 8;
+                byte_index < result_mask.len()
+                    && (result_mask[byte_index] & (0x80 >> bit_offset)) != 0
+            })
+            .collect()
+    }
+
+    /// Get entries matching parsed `.build.info` tag queries with the
+    /// client's selection rule.
+    ///
+    /// Semantics (verified against the 1.13.2.31650 client-built CASC
+    /// store): one query selects an entry when ALL required tags match AND
+    /// at least one optional tag matches (when the query has optional
+    /// tags). An entry is selected overall when ANY query selects it
+    /// (union of target and base queries).
+    ///
+    /// Unknown required tags make the query select nothing; unknown
+    /// optional tags are skipped.
+    pub fn entries_by_tag_queries(
+        &self,
+        queries: &[Vec<(String, bool)>],
+    ) -> Vec<(usize, &DownloadFileEntry)> {
+        if queries.is_empty() {
+            return self.entries.iter().enumerate().collect();
+        }
+
+        let entry_count = self.entries.len();
+        let mask_len = entry_count.div_ceil(8);
+        let mut result_mask = vec![0u8; mask_len];
+
+        for query in queries {
+            let mut required_mask = vec![0xFFu8; mask_len];
+            let mut has_required = false;
+            let mut optional_mask = vec![0u8; mask_len];
+            let mut has_optional = false;
+            let mut unknown_required = false;
+
+            for (name, is_optional) in query {
+                let Some(tag) = self.tags.iter().find(|t| &t.name == name) else {
+                    if !is_optional {
+                        // Unknown required tag: this query selects nothing.
+                        unknown_required = true;
+                    }
+                    continue;
+                };
+                if *is_optional {
+                    has_optional = true;
+                    for (om, tb) in optional_mask.iter_mut().zip(tag.bit_mask.iter()) {
+                        *om |= tb;
+                    }
+                } else {
+                    has_required = true;
+                    for (rm, tb) in required_mask.iter_mut().zip(tag.bit_mask.iter()) {
+                        *rm &= tb;
+                    }
+                }
+            }
+
+            if unknown_required {
+                continue;
+            }
+
+            let mut query_mask = if has_required {
+                required_mask
+            } else {
+                vec![0xFFu8; mask_len]
+            };
+            if has_optional {
+                for (qm, om) in query_mask.iter_mut().zip(optional_mask.iter()) {
+                    *qm &= om;
+                }
+            }
+
+            for (rm, qm) in result_mask.iter_mut().zip(query_mask.iter()) {
+                *rm |= qm;
+            }
+        }
+
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                let byte_index = index / 8;
+                let bit_offset = index % 8;
+                byte_index < result_mask.len()
+                    && (result_mask[byte_index] & (0x80 >> bit_offset)) != 0
+            })
+            .collect()
+    }
+
     /// Get entries for a specific platform and architecture
     pub fn entries_for_platform(
         &self,
@@ -390,6 +536,42 @@ impl CascFormat for DownloadManifest {
         self.build()
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
     }
+}
+
+/// Parse a `.build.info` Tags column value into structured tag queries.
+///
+/// Format (verified against the 1.13.2.31650 client-built CASC store):
+/// `"Windows x86_64 US? enUS speech?:Windows x86_64 US? enUS text?"`
+///
+/// - `:` separates the target query from the base query.
+/// - a space separates tags within a query.
+/// - a trailing `?` marks an optional tag; the client downloads a file
+///   when ALL required tags match AND at least one optional tag matches
+///   (when optional tags exist), evaluated per query and unioned across
+///   the target and base queries.
+///
+/// Returns one query per `:`-separated group; each query is a list of
+/// `(tag_name, is_optional)`.
+#[must_use]
+pub fn parse_build_info_tag_queries(tags_str: &str) -> Vec<Vec<(String, bool)>> {
+    tags_str
+        .split(':')
+        .map(|group| {
+            group
+                .split_whitespace()
+                .filter_map(|token| {
+                    let optional = token.ends_with('?');
+                    let name = token.trim_end_matches('?');
+                    if name.is_empty() {
+                        None
+                    } else {
+                        Some((name.to_string(), optional))
+                    }
+                })
+                .collect()
+        })
+        .filter(|query: &Vec<(String, bool)>| !query.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -720,5 +902,101 @@ mod tests {
         let data = empty_manifest.build().expect("Operation should succeed");
         let parsed = DownloadManifest::parse(&data).expect("Operation should succeed");
         assert_eq!(empty_manifest, parsed);
+    }
+
+    #[test]
+    fn test_parse_build_info_tag_queries() {
+        let queries = parse_build_info_tag_queries(
+            "Windows x86_64 US? enUS speech?:Windows x86_64 US? enUS text?",
+        );
+        assert_eq!(queries.len(), 2);
+        assert_eq!(
+            queries[0],
+            vec![
+                ("Windows".to_string(), false),
+                ("x86_64".to_string(), false),
+                ("US".to_string(), true),
+                ("enUS".to_string(), false),
+                ("speech".to_string(), true),
+            ]
+        );
+        assert_eq!(queries[1][4], ("text".to_string(), true));
+    }
+
+    #[test]
+    fn test_parse_build_info_tag_queries_empty() {
+        assert_eq!(parse_build_info_tag_queries("").len(), 0);
+    }
+
+    fn create_optional_tag_manifest() -> DownloadManifest {
+        // 3 files: 0 = Win+x64+enUS+speech, 1 = Win+x64+enUS+text,
+        // 2 = Win+x64+enUS (no optional tag).
+        let hexes = [
+            "01010101010101010101010101010101",
+            "02020202020202020202020202020202",
+            "03030303030303030303030303030303",
+        ];
+        let mut builder = DownloadManifestBuilder::new(3).expect("Operation should succeed");
+        for hex in hexes {
+            builder = builder
+                .add_file(
+                    EncodingKey::from_hex(hex).expect("Operation should succeed"),
+                    100,
+                    0,
+                )
+                .expect("Operation should succeed");
+        }
+        for name in ["Windows", "x86_64", "enUS"] {
+            builder = builder.add_tag(name.to_string(), TagType::Platform);
+        }
+        builder = builder.add_tag("speech".to_string(), TagType::Option);
+        builder = builder.add_tag("text".to_string(), TagType::Option);
+        for (index, _) in hexes.iter().enumerate() {
+            for name in ["Windows", "x86_64", "enUS"] {
+                builder = builder
+                    .associate_file_with_tag(index, name)
+                    .expect("Operation should succeed");
+            }
+        }
+        builder = builder
+            .associate_file_with_tag(0, "speech")
+            .expect("Operation should succeed");
+        builder = builder
+            .associate_file_with_tag(1, "text")
+            .expect("Operation should succeed");
+        builder.build().expect("Operation should succeed")
+    }
+
+    #[test]
+    fn test_entries_by_tag_queries_target_only() {
+        // Target query alone: speech optional -> file 0 only. File 2 lacks
+        // any optional tag and file 1 lacks speech, so both are excluded.
+        let manifest = create_optional_tag_manifest();
+        let queries = parse_build_info_tag_queries("Windows x86_64 enUS speech?");
+        let selected = manifest.entries_by_tag_queries(&queries);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].0, 0);
+    }
+
+    #[test]
+    fn test_entries_by_tag_queries_union() {
+        // Union of target (speech) and base (text) -> files 0 and 1; file 2
+        // has no optional tag and is excluded. This mirrors the 31650
+        // client-built store, where files without optional-tag matches are
+        // fetched on demand rather than at bootstrap.
+        let manifest = create_optional_tag_manifest();
+        let queries =
+            parse_build_info_tag_queries("Windows x86_64 enUS speech?:Windows x86_64 enUS text?");
+        let selected = manifest.entries_by_tag_queries(&queries);
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0].0, 0);
+        assert_eq!(selected[1].0, 1);
+    }
+
+    #[test]
+    fn test_entries_by_tag_queries_unknown_required_selects_nothing() {
+        let manifest = create_optional_tag_manifest();
+        let queries = parse_build_info_tag_queries("Windows NonexistentTag");
+        assert_eq!(manifest.entries_by_tag_queries(&queries).len(), 0);
     }
 }

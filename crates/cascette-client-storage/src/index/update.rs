@@ -1,8 +1,9 @@
 //! KMT update section (LSM-tree L0 layer).
 //!
 //! The update section is an append-only log of 24-byte entries stored in
-//! 512-byte pages. It sits at a 64KB-aligned boundary after the sorted
-//! section in `.idx` files.
+//! 512-byte pages (21 entries per page, 8 bytes of trailing padding). It
+//! sits at a 4 KB-aligned boundary after the sorted section in `.idx`
+//! files and has a minimum size of `0x7800` bytes (60 pages).
 //!
 //! Entries have a hash guard computed via `hashlittle(bytes[4..23], 0) | 0x80000000`.
 //! Empty pages have their first 4 bytes set to zero. Parsing stops at the
@@ -15,34 +16,40 @@ use cascette_crypto::jenkins::hashlittle;
 
 use super::ArchiveLocation;
 use super::IndexEntry;
+use crate::StorageError;
 
 /// Size of a single update entry in bytes.
 pub const UPDATE_ENTRY_SIZE: usize = 24;
 
-/// Size of a single update page in bytes.
-pub const UPDATE_PAGE_SIZE: usize = 512;
+/// Size of a single update page in bytes (512).
+/// Update pages are 512 bytes with 8 bytes of trailing padding.
+pub const UPDATE_PAGE_SIZE: usize = 0x200;
 
-/// Maximum entries per update page (512 / 24 = 21).
-pub const ENTRIES_PER_PAGE: usize = UPDATE_PAGE_SIZE / UPDATE_ENTRY_SIZE;
+/// Maximum entries per update page (21 entries; `21 * 24 = 504`, 8 pad).
+pub const ENTRIES_PER_PAGE: usize = 21;
 
-/// Minimum update section size in bytes (60 pages).
+/// Minimum update section size in bytes (60 pages of 512 = 0x7800).
 pub const MIN_UPDATE_SECTION_SIZE: usize = 0x7800;
 
-/// Alignment boundary for the update section start (64 KB).
-pub const UPDATE_SECTION_ALIGNMENT: usize = 0x1_0000;
+/// Alignment boundary for the update section start (4 KB).
+/// Alignment: `(sorted_end + 0xfff) & ~0xfff`.
+pub const UPDATE_SECTION_ALIGNMENT: usize = 0x1000;
 
 /// Sync interval: every 8th page triggers a 4KB sync.
 pub const SYNC_PAGE_INTERVAL: usize = 8;
 
 /// Status byte values for update entries.
 ///
-/// These match the Agent.exe status encoding:
-/// `(is_header ^ 1) + 6` yields 7 for data, 6 for header.
+/// Status encoding: `(is_header ^ 1) + 6` yields 7 for data, 6 for header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum UpdateStatus {
     /// Normal entry (resident, valid).
     Normal = 0,
+    /// Resident key update variant observed in 1.13.x/3.4.x files.
+    Set = 1,
+    /// Resident key create variant observed in 1.13.x/3.4.x files.
+    Create = 2,
     /// Deleted entry (tombstone).
     Delete = 3,
     /// Header is non-resident.
@@ -55,6 +62,8 @@ impl UpdateStatus {
     /// Convert a raw byte to an `UpdateStatus`.
     pub fn from_byte(b: u8) -> Self {
         match b {
+            1 => Self::Set,
+            2 => Self::Create,
             3 => Self::Delete,
             6 => Self::HeaderNonResident,
             7 => Self::DataNonResident,
@@ -238,24 +247,25 @@ impl UpdatePage {
         buf
     }
 
-    /// Deserialize from a 512-byte slice. Returns `None` for empty pages.
+    /// Deserialize from a 512-byte slice. Returns `Ok(None)` for empty pages.
     ///
     /// An empty page is detected by the first 4 bytes being zero
-    /// (hash_guard of the first entry is zero).
-    pub fn from_bytes(data: &[u8]) -> Option<Self> {
+    /// (hash_guard of the first entry is zero). Every occupied entry is
+    /// checked against its hash guard; a mismatch is reported as an error.
+    pub fn from_bytes(data: &[u8]) -> Result<Option<Self>, StorageError> {
         if data.len() < UPDATE_PAGE_SIZE {
-            return None;
+            return Ok(None);
         }
 
         // Empty page check: first 4 bytes are zero
         if data[0..4] == [0, 0, 0, 0] {
-            return None;
+            return Ok(None);
         }
 
         let mut entries = Vec::new();
         let mut offset = 0;
 
-        while offset + UPDATE_ENTRY_SIZE <= UPDATE_PAGE_SIZE {
+        while offset + UPDATE_ENTRY_SIZE <= UPDATE_PAGE_SIZE && entries.len() < ENTRIES_PER_PAGE {
             let entry_slice = &data[offset..offset + UPDATE_ENTRY_SIZE];
 
             // Check for empty entry slot (hash_guard == 0)
@@ -271,14 +281,19 @@ impl UpdatePage {
 
             let mut arr = [0u8; UPDATE_ENTRY_SIZE];
             arr.copy_from_slice(entry_slice);
+            if hash_guard != UpdateEntry::compute_hash_guard(&arr) {
+                return Err(StorageError::Index(format!(
+                    "update entry hash guard mismatch at page offset {offset}"
+                )));
+            }
             entries.push(UpdateEntry::from_bytes(&arr));
             offset += UPDATE_ENTRY_SIZE;
         }
 
         if entries.is_empty() {
-            None
+            Ok(None)
         } else {
-            Some(Self { entries })
+            Ok(Some(Self { entries }))
         }
     }
 }
@@ -416,25 +431,26 @@ impl UpdateSection {
 
     /// Deserialize from raw bytes.
     ///
-    /// Stops at the first empty page (first 4 bytes zero).
-    pub fn from_bytes(data: &[u8]) -> Self {
+    /// Stops at the first empty page (first 4 bytes zero). Occupied update
+    /// entries are validated against their hash guards.
+    pub fn from_bytes(data: &[u8]) -> Result<Self, StorageError> {
         let capacity_pages = data.len() / UPDATE_PAGE_SIZE;
         let mut pages = Vec::new();
 
         let mut offset = 0;
         while offset + UPDATE_PAGE_SIZE <= data.len() {
             let page_data = &data[offset..offset + UPDATE_PAGE_SIZE];
-            match UpdatePage::from_bytes(page_data) {
+            match UpdatePage::from_bytes(page_data)? {
                 Some(page) => pages.push(page),
                 None => break,
             }
             offset += UPDATE_PAGE_SIZE;
         }
 
-        Self {
+        Ok(Self {
             pages,
             capacity_pages: capacity_pages.max(MIN_UPDATE_SECTION_SIZE / UPDATE_PAGE_SIZE),
-        }
+        })
     }
 }
 
@@ -448,6 +464,33 @@ impl Default for UpdateSection {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_update_layout_constants() {
+        assert_eq!(UPDATE_PAGE_SIZE, 0x200);
+        assert_eq!(ENTRIES_PER_PAGE, 21);
+        assert_eq!(MIN_UPDATE_SECTION_SIZE, 0x7800);
+        assert_eq!(MIN_UPDATE_SECTION_SIZE / UPDATE_PAGE_SIZE, 60);
+    }
+
+    #[test]
+    fn test_update_page_rejects_corrupt_hash_guard() {
+        let entry = UpdateEntry::new(
+            [0x33; 9],
+            ArchiveLocation {
+                archive_id: 1,
+                archive_offset: 0x200,
+            },
+            123,
+            UpdateStatus::Normal,
+        );
+        let mut page = UpdatePage::new();
+        page.push(entry);
+        let mut bytes = page.to_bytes();
+        bytes[4] ^= 0xFF; // corrupt ekey byte covered by hash guard
+        let err = UpdatePage::from_bytes(&bytes).expect_err("corrupt hash guard must be rejected");
+        assert!(err.to_string().contains("hash guard mismatch"));
+    }
 
     #[test]
     fn test_update_entry_round_trip() {
@@ -510,7 +553,7 @@ mod tests {
     #[test]
     fn test_update_page_fill_and_overflow() {
         let mut page = UpdatePage::new();
-        assert!(page.is_empty());
+        assert_eq!(page.len(), 0);
         assert!(!page.is_full());
 
         // Fill the page (21 entries)
@@ -562,7 +605,9 @@ mod tests {
         let bytes = page.to_bytes();
         assert_eq!(bytes.len(), UPDATE_PAGE_SIZE);
 
-        let parsed = UpdatePage::from_bytes(&bytes).expect("should parse non-empty page");
+        let parsed = UpdatePage::from_bytes(&bytes)
+            .expect("page parse should succeed")
+            .expect("should parse non-empty page");
         assert_eq!(parsed.len(), 5);
 
         for (original, parsed_entry) in page.entries().iter().zip(parsed.entries()) {
@@ -578,7 +623,11 @@ mod tests {
     #[test]
     fn test_empty_page_returns_none() {
         let empty = [0u8; UPDATE_PAGE_SIZE];
-        assert!(UpdatePage::from_bytes(&empty).is_none());
+        assert!(
+            UpdatePage::from_bytes(&empty)
+                .expect("empty page parse should succeed")
+                .is_none()
+        );
     }
 
     #[test]
@@ -678,7 +727,7 @@ mod tests {
         }
 
         let bytes = section.to_bytes();
-        let parsed = UpdateSection::from_bytes(&bytes);
+        let parsed = UpdateSection::from_bytes(&bytes).expect("section parse should succeed");
 
         assert_eq!(parsed.entry_count(), 10);
 

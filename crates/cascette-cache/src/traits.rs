@@ -401,7 +401,7 @@ mod tests {
                     let _age = entry_clone.age();
                     let _ttl = entry_clone.time_to_live();
                     // Access value and size to ensure they're readable under concurrent access
-                    assert!(!entry_clone.value.is_empty());
+                    assert_ne!(entry_clone.value.len(), 0);
                     assert!(entry_clone.size_bytes > 0);
 
                     // Small delay to increase chance of race conditions
@@ -542,7 +542,7 @@ mod tests {
         for policy in policies {
             // Test debug formatting
             let debug_str = format!("{policy:?}");
-            assert!(!debug_str.is_empty());
+            assert_ne!(debug_str.len(), 0);
 
             // Test equality
             let cloned_policy = policy.clone();

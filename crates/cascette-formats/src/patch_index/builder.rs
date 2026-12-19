@@ -136,7 +136,7 @@ mod tests {
         let data = builder.build().unwrap();
 
         let index = PatchIndex::parse(&data).unwrap();
-        assert!(index.entries.is_empty());
+        assert_eq!(index.entries.len(), 0);
         assert_eq!(index.header.version, 1);
     }
 

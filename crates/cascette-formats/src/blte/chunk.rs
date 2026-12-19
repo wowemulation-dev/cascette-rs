@@ -5,7 +5,12 @@ use binrw::{BinRead, BinResult, BinWrite};
 
 use super::error::{BlteError, BlteResult};
 
-/// BLTE compression modes
+/// BLTE compression modes (chunk-level codec bytes).
+///
+/// ESpec types BCPack (`c`) and GDeflate (`g`) are parsed at the encoding
+/// specification layer but do not have known BLTE mode bytes. Encountering
+/// an unknown mode byte at the BLTE level produces
+/// [`BlteError::UnknownCompressionMode`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum CompressionMode {
@@ -17,14 +22,14 @@ pub enum CompressionMode {
     LZ4 = b'4',
     /// Encrypted (mode 'E')
     Encrypted = b'E',
-    /// Frame/Recursive BLTE (mode 'F') - deprecated
-    #[deprecated(since = "0.1.0", note = "Recursive BLTE is deprecated")]
+    /// Recursive BLTE frame (mode 'F', deprecated but handled)
     Frame = b'F',
 }
 
 impl CompressionMode {
-    /// Parse compression mode from byte
-    #[allow(deprecated)]
+    /// Parse compression mode from byte.
+    ///
+    /// Returns `None` for unknown bytes.
     pub fn from_byte(byte: u8) -> Option<Self> {
         match byte {
             b'N' => Some(Self::None),
@@ -50,7 +55,9 @@ pub struct ChunkData {
     /// Compressed data (without mode byte)
     pub data: Vec<u8>,
     /// Original decompressed size (for validation)
-    decompressed_size: Option<usize>,
+    pub(crate) decompressed_size: Option<usize>,
+    /// Expected MD5 of decompressed data (extended header only)
+    pub(crate) decompressed_checksum: Option<[u8; 16]>,
 }
 
 impl BinRead for ChunkData {
@@ -87,6 +94,7 @@ impl BinRead for ChunkData {
             mode,
             data,
             decompressed_size: None,
+            decompressed_checksum: None,
         })
     }
 }
@@ -120,6 +128,7 @@ impl ChunkData {
                 mode,
                 data,
                 decompressed_size: Some(decompressed_size),
+                decompressed_checksum: None,
             })
         } else {
             // Use the compression module to compress the data
@@ -128,6 +137,7 @@ impl ChunkData {
                 mode,
                 data: compressed_data,
                 decompressed_size: Some(decompressed_size),
+                decompressed_checksum: None,
             })
         }
     }
@@ -142,6 +152,7 @@ impl ChunkData {
             mode,
             data,
             decompressed_size,
+            decompressed_checksum: None,
         }
     }
 
@@ -163,10 +174,26 @@ impl ChunkData {
         self.decompressed_size.unwrap_or(self.data.len())
     }
 
-    /// Decompress the chunk data
+    /// Decompress the chunk data and validate declared size/checksum.
     pub fn decompress(&self, _chunk_index: usize) -> BlteResult<Vec<u8>> {
         use super::compression::decompress_chunk;
-        decompress_chunk(&self.data, self.mode)
+        let decompressed = decompress_chunk(&self.data, self.mode)?;
+        validate_decompressed_data(
+            &decompressed,
+            self.decompressed_size,
+            self.decompressed_checksum,
+        )?;
+        Ok(decompressed)
+    }
+
+    /// Expected decompressed size from the container header, if known.
+    pub const fn expected_decompressed_size(&self) -> Option<usize> {
+        self.decompressed_size
+    }
+
+    /// Expected decompressed MD5 from the extended header, if present.
+    pub const fn expected_decompressed_checksum(&self) -> Option<[u8; 16]> {
+        self.decompressed_checksum
     }
 
     /// Verify checksum if provided
@@ -181,6 +208,36 @@ impl ChunkData {
         let calculated = ContentKey::from_data(&compressed);
         calculated.as_bytes() == checksum
     }
+}
+
+/// Validate decompressed chunk output against header metadata.
+pub fn validate_decompressed_data(
+    data: &[u8],
+    expected_size: Option<usize>,
+    expected_checksum: Option<[u8; 16]>,
+) -> BlteResult<()> {
+    if let Some(expected) = expected_size
+        && data.len() != expected
+    {
+        return Err(BlteError::InvalidChunk(format!(
+            "decompressed size {} does not match expected {expected}",
+            data.len()
+        )));
+    }
+
+    if let Some(expected) = expected_checksum
+        && expected != [0u8; 16]
+    {
+        let actual = *cascette_crypto::md5::ContentKey::from_data(data).as_bytes();
+        if actual != expected {
+            return Err(BlteError::ChecksumMismatch {
+                expected: hex::encode(expected),
+                actual: hex::encode(actual),
+            });
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -203,6 +260,16 @@ mod tests {
         }
 
         assert_eq!(CompressionMode::from_byte(b'X'), None);
+    }
+
+    #[test]
+    fn test_frame_mode_accepted() {
+        // Mode 'F' (recursive BLTE) is deprecated but handled
+        assert_eq!(
+            CompressionMode::from_byte(b'F'),
+            Some(CompressionMode::Frame)
+        );
+        assert_eq!(CompressionMode::Frame.as_byte(), b'F');
     }
 
     #[test]

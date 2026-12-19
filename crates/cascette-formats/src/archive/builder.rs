@@ -283,13 +283,13 @@ mod tests {
         let cursor = Cursor::new(buffer);
         let builder = ArchiveBuilder::new(cursor);
 
-        assert!(builder.is_empty());
+        assert_eq!(builder.len(), 0);
         assert_eq!(builder.len(), 0);
         assert_eq!(builder.position(), 0);
 
         let (cursor, entries) = builder.finish().expect("finish should succeed");
-        assert!(entries.is_empty());
-        assert!(cursor.into_inner().is_empty());
+        assert_eq!(entries.len(), 0);
+        assert_eq!(cursor.into_inner().len(), 0);
     }
 
     #[test]

@@ -92,7 +92,7 @@ async fn start_test_server() -> (SocketAddr, Arc<AppState>) {
                 {
                     let command = command.trim();
                     if let Ok(response) =
-                        cascette_ribbit::tcp::handlers::handle_command(command, &state)
+                        cascette_ribbit::tcp::handlers::handle_command(command, &state).await
                     {
                         let socket = reader.into_inner();
                         let _ = socket.write_all(response.as_bytes()).await;
@@ -212,7 +212,7 @@ async fn test_tcp_v1_versions_command() {
 
     let response = send_tcp_v1_command(addr, "v1/products/wow/versions").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     // Verify MIME format
     verify_mime_format(&response);
@@ -234,7 +234,7 @@ async fn test_tcp_v1_cdns_command() {
 
     let response = send_tcp_v1_command(addr, "v1/products/wow/cdns").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     // Verify MIME format
     verify_mime_format(&response);
@@ -254,7 +254,7 @@ async fn test_tcp_v1_bgdl_command() {
 
     let response = send_tcp_v1_command(addr, "v1/products/wow/bgdl").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     // Verify MIME format
     verify_mime_format(&response);
@@ -273,7 +273,7 @@ async fn test_tcp_v1_summary_command() {
 
     let response = send_tcp_v1_command(addr, "v1/summary").await;
 
-    assert!(!response.is_empty());
+    assert_ne!(response.len(), 0);
 
     // Verify MIME format
     verify_mime_format(&response);

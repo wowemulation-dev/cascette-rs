@@ -124,6 +124,7 @@ Based on verified transitions, parsers must support:
 | wow_classic_titan | v3 only | TSFM | Modern | 2025+ (CN only, WotLK 3.80.x) |
 | wow_anniversary | v3 only | TSFM | Modern | 2025+ (TBC 2.5.x) |
 | wow | v1, v2, v3 | None, TSFM | Legacy → Modern | 2018-2025 |
+| wowf | v1, v2, v3 | None, TSFM | Legacy → Modern | Unknown (retail client) |
 
 **Implementation Recommendation**: Always attempt v3 parsing first with TSFM
 magic detection, then fall back to v1 legacy format. Root v2 is
@@ -164,7 +165,7 @@ size = <content_key> <encoding_key>
 
 ### BLTE Format Evolution
 
-BLTE (Block Table Encoded) compression has remained stable but usage patterns
+BLTE (Block Table Encoding) compression has remained stable but usage patterns
 evolved:
 
 #### Compression Type Usage by Era
@@ -279,8 +280,3 @@ Formats not yet tracked for transitions:
 
 - [Format Evolution Analysis Tools](https://github.com/wowemulation-dev/cascette-py)
 
----
-
-*Last Updated*: 2025-08-23
-*Verification Status*: Automated verification scripts created and tested
-*Next Review*: After implementing Rust parsers based on verified formats

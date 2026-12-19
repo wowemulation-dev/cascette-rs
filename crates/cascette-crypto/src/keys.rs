@@ -23,13 +23,16 @@ impl TactKey {
         Self { id, key }
     }
 
-    /// Parse key from hex string
+    /// Parse key from hex string.
+    ///
+    /// CASC keyring values are 1 to 16 bytes. Shorter values are
+    /// zero-padded on the right to the internal 16-byte key buffer.
     pub fn from_hex(id: u64, hex: &str) -> Result<Self, CryptoError> {
         let hex = hex.trim();
         let bytes = hex::decode(hex)
             .map_err(|e| CryptoError::InvalidKeyFormat(format!("invalid hex: {e}")))?;
 
-        if bytes.len() != 16 {
+        if bytes.is_empty() || bytes.len() > 16 {
             return Err(CryptoError::InvalidKeySize {
                 expected: 16,
                 actual: bytes.len(),
@@ -37,7 +40,7 @@ impl TactKey {
         }
 
         let mut key = [0u8; 16];
-        key.copy_from_slice(&bytes);
+        key[..bytes.len()].copy_from_slice(&bytes);
         Ok(Self::new(id, key))
     }
 }
@@ -106,9 +109,20 @@ impl TactKeyStore {
         self.keys.get(&id)
     }
 
-    /// Add a key to the store
-    pub fn add(&mut self, key: TactKey) {
-        self.keys.insert(key.id, key.key);
+    /// Add a key to the store.
+    ///
+    /// Duplicate key IDs with identical values are ignored (returns `true`).
+    /// Duplicate key IDs with a different value are rejected (returns
+    /// `false`) and the existing key is kept.
+    pub fn add(&mut self, key: TactKey) -> bool {
+        match self.keys.get(&key.id) {
+            Some(existing) if *existing != key.key => false,
+            Some(_) => true,
+            None => {
+                self.keys.insert(key.id, key.key);
+                true
+            }
+        }
     }
 
     /// Remove a key from the store
@@ -162,8 +176,9 @@ impl TactKeyStore {
 
             if let Ok(id) = parse_key_id(parts[0].trim()) {
                 let hex = parts[1].trim();
-                if let Ok(key) = TactKey::from_hex(id, hex) {
-                    self.add(key);
+                if let Ok(key) = TactKey::from_hex(id, hex)
+                    && self.add(key)
+                {
                     count += 1;
                 }
             }
@@ -208,8 +223,9 @@ impl TactKeyStore {
 
             if let Ok(id) = parse_key_id(parts[0]) {
                 let hex = parts[1];
-                if let Ok(key) = TactKey::from_hex(id, hex) {
-                    self.add(key);
+                if let Ok(key) = TactKey::from_hex(id, hex)
+                    && self.add(key)
+                {
                     count += 1;
                 }
             }
@@ -230,17 +246,45 @@ impl Default for TactKeyStore {
     }
 }
 
-/// Parse a key ID from string (hex or decimal)
+/// Parse a key ID from string (hex or decimal).
+///
+/// Resolution rules:
+///
+/// 1. `0x`/`0X` prefix: hex digits.
+/// 2. 8-32 hex-digit characters: hex. Keyring and TACTKeys files use hex
+///    key IDs, so an all-digit string in this range such as `10000000`
+///    is read as hex (0x10000000), not decimal.
+/// 3. Anything else: decimal.
+///
+/// Values above 8 bytes of hex digits that do not fit a `u64` are rejected;
+/// the in-memory key store is 64-bit.
 fn parse_key_id(s: &str) -> Result<u64, CryptoError> {
     let s = s.trim();
 
     if s.starts_with("0x") || s.starts_with("0X") {
-        u64::from_str_radix(&s[2..], 16)
+        let digits = &s[2..];
+        if digits.is_empty() {
+            return Err(CryptoError::InvalidKeyFormat(
+                "empty hex key ID".to_string(),
+            ));
+        }
+        u64::from_str_radix(digits, 16)
             .map_err(|e| CryptoError::InvalidKeyFormat(format!("invalid hex key ID: {e}")))
-    } else if s.chars().all(|c| c.is_ascii_hexdigit()) && s.len() == 16 {
-        // Assume 16-char string is hex
-        u64::from_str_radix(s, 16)
-            .map_err(|e| CryptoError::InvalidKeyFormat(format!("invalid hex key ID: {e}")))
+    } else if s.chars().all(|c| c.is_ascii_hexdigit()) && s.len() >= 8 && s.len() <= 32 {
+        // Key IDs are 4-16 bytes (8-32 hex chars). The in-memory store keys
+        // are 64-bit, so values above 8 bytes must still fit in u64.
+        if s.len() <= 16 {
+            u64::from_str_radix(s, 16)
+                .map_err(|e| CryptoError::InvalidKeyFormat(format!("invalid hex key ID: {e}")))
+        } else {
+            let value = u128::from_str_radix(s, 16)
+                .map_err(|e| CryptoError::InvalidKeyFormat(format!("invalid hex key ID: {e}")))?;
+            u64::try_from(value).map_err(|_| {
+                CryptoError::InvalidKeyFormat(
+                    "hex key ID exceeds the 64-bit key store range".to_string(),
+                )
+            })
+        }
     } else {
         s.parse()
             .map_err(|e| CryptoError::InvalidKeyFormat(format!("invalid decimal key ID: {e}")))
@@ -265,14 +309,36 @@ mod tests {
 
     #[test]
     fn test_tact_key_invalid_size() {
-        let result = TactKey::from_hex(0x1234, "0123456789ABCDEF"); // Only 8 bytes
-        assert!(matches!(result, Err(CryptoError::InvalidKeySize { .. })));
+        assert!(matches!(
+            TactKey::from_hex(0x1234, ""),
+            Err(CryptoError::InvalidKeySize { .. })
+        ));
+        assert!(matches!(
+            TactKey::from_hex(0x1234, "00112233445566778899AABBCCDDEEFF00"), // 17 bytes
+            Err(CryptoError::InvalidKeySize { .. })
+        ));
+    }
+
+    #[test]
+    fn test_tact_key_short_value_zero_padded() {
+        let key = TactKey::from_hex(0x1234, "AABBCCDD").expect("short value should parse");
+        assert_eq!(&key.key[..4], &[0xAA, 0xBB, 0xCC, 0xDD]);
+        assert_eq!(&key.key[4..], &[0u8; 12]);
+    }
+
+    #[test]
+    fn test_key_store_rejects_conflicting_duplicate() {
+        let mut store = TactKeyStore::empty();
+        assert!(store.add(TactKey::new(1, [0x11; 16])));
+        assert!(store.add(TactKey::new(1, [0x11; 16])));
+        assert!(!store.add(TactKey::new(1, [0x22; 16])));
+        assert_eq!(store.get(1), Some(&[0x11; 16]));
     }
 
     #[test]
     fn test_key_store_hardcoded() {
         let store = TactKeyStore::new();
-        assert!(!store.is_empty());
+        assert_ne!(store.len(), 0);
 
         // Check a known key
         let key = store.get(0xFA50_5078_126A_CB3E);
@@ -312,6 +378,10 @@ mod tests {
         assert_eq!(
             parse_key_id("1000").expect("Valid key ID should parse"),
             1000
+        );
+        assert_eq!(
+            parse_key_id("DEADBEEF").expect("4-byte hex key ID should parse"),
+            0xDEAD_BEEF
         );
     }
 }
