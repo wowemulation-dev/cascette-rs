@@ -274,13 +274,10 @@ pub fn build_key_provider(
             let Ok(id) = u64::from_str_radix(&entry.key_id, 16) else {
                 continue;
             };
-            let Ok(value_bytes) = hex::decode(&entry.key_value) else {
+            let Ok(key) = TactKey::from_hex(id, &entry.key_value) else {
                 continue;
             };
-            let Ok(key): Result<[u8; 16], _> = value_bytes.try_into() else {
-                continue;
-            };
-            store.add(TactKey::new(id, key));
+            store.add(key);
         }
     }
 

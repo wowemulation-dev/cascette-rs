@@ -161,8 +161,14 @@ impl TactKeyProvider for TactKeyStore {
     }
 
     fn add_key(&mut self, key: TactKey) -> Result<(), CryptoError> {
-        self.add(key);
-        Ok(())
+        if self.add(key) {
+            Ok(())
+        } else {
+            Err(CryptoError::InvalidKeyFormat(format!(
+                "duplicate key ID 0x{:016X} with a different key value",
+                key.id
+            )))
+        }
     }
 
     fn remove_key(&mut self, id: u64) -> Result<Option<[u8; 16]>, CryptoError> {

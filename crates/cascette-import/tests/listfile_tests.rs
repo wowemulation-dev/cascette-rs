@@ -160,11 +160,25 @@ fn tactkeys_malformed_lines_skipped() {
 
 #[test]
 fn tactkeys_invalid_key_hex_skipped() {
-    // Key hex is wrong length (only 30 chars instead of 32)
-    let bad_hex = "FA505078126ACB3E AABBCCDDEE112233445566778899\n"; // 30 hex chars = 15 bytes
+    // Key value > 16 bytes (34 hex chars = 17 bytes) is invalid.
+    let bad_hex = "FA505078126ACB3E AABBCCDDEE11223344556677889900AABB\n";
     let mut store = TactKeyStore::empty();
     let count = store.load_from_txt(bad_hex);
-    assert_eq!(count, 0, "Key with wrong hex length must be skipped");
+    assert_eq!(count, 0, "Key value longer than 16 bytes must be skipped");
+}
+
+#[test]
+fn tactkeys_short_key_value_accepted() {
+    // Key values may be 1-16 bytes and are zero-padded.
+    let short_hex = "FA505078126ACB3E AABBCCDD\n";
+    let mut store = TactKeyStore::empty();
+    let count = store.load_from_txt(short_hex);
+    assert_eq!(count, 1, "Short key value must be accepted");
+    let key = store
+        .get(0xFA50_5078_126A_CB3E)
+        .expect("stored key should exist");
+    assert_eq!(&key[..4], &[0xAA, 0xBB, 0xCC, 0xDD]);
+    assert_eq!(&key[4..], &[0u8; 12]);
 }
 
 #[test]
