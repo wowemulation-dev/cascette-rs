@@ -13,8 +13,8 @@ categories = ["game-development", "filesystem"]
 
 [dependencies]
 # Internal dependencies
-cascette-crypto = { version = "0.2.0", path = "../cascette-crypto" }
-cascette-proto = { version = "0.2.0", path = "../cascette-proto" }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
+cascette-proto = { version = "0.3.0", path = "../cascette-proto" }
 
 # Workspace dependencies
 thiserror = { workspace = true }

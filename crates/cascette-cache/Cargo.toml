@@ -37,7 +37,7 @@ serde_json = { workspace = true }
 rand = { workspace = true }
 
 # Internal dependencies (WASM-compatible)
-cascette-crypto = { version = "0.2.0", path = "../cascette-crypto" }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
 
 # Native platform dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -45,7 +45,7 @@ tokio = { workspace = true, features = ["time", "sync", "io-util"] }
 reqwest = { workspace = true }
 rustls = { workspace = true }
 sysinfo = { workspace = true }
-cascette-formats = { version = "0.2.0", path = "../cascette-formats" }
+cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
 
 # Unix-specific dependencies (for fsync)
 [target.'cfg(unix)'.dependencies]
@@ -82,7 +82,7 @@ web-sys = { version = "0.3", features = [
 js-sys = "0.3"
 
 # cascette-formats for WASM
-cascette-formats = { version = "0.2.0", path = "../cascette-formats" }
+cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
 
 [target.'cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))'.dependencies]
 # getrandom 0.4 (from rand 0.10) needs wasm_js for browser crypto

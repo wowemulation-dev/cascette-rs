@@ -20,7 +20,7 @@ reqwest = { workspace = true, features = ["json"] }
 async-trait = { workspace = true }
 hex = { workspace = true }
 rustls = { workspace = true }
-cascette-crypto = { version = "0.2.0", path = "../cascette-crypto" }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

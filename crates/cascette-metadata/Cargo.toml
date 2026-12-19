@@ -12,8 +12,8 @@ keywords = ["casc", "ngdp", "metadata", "filedataid", "tact"]
 categories = ["game-development", "data-structures"]
 
 [dependencies]
-cascette-crypto = { version = "0.2.0", path = "../cascette-crypto" }
-cascette-import = { version = "0.2.0", path = "../cascette-import", features = ["listfile", "tactkeys"], optional = true }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
+cascette-import = { version = "0.3.0", path = "../cascette-import", features = ["listfile", "tactkeys"], optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

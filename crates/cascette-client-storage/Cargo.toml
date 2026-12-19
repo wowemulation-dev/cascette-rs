@@ -19,8 +19,8 @@ hex = { workspace = true }
 md5 = { workspace = true }
 
 # Internal dependencies
-cascette-formats = { version = "0.2.0", path = "../cascette-formats" }
-cascette-crypto = { version = "0.2.0", path = "../cascette-crypto" }
+cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
 
 # File I/O and memory mapping
 memmap2 = { workspace = true }

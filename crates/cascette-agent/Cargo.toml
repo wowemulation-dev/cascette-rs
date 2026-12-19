@@ -21,13 +21,13 @@ path = "bin/cascette-agent.rs"
 
 [dependencies]
 # Internal dependencies
-cascette-import = { version = "0.2.0", path = "../cascette-import" }
-cascette-installation = { version = "0.2.0", path = "../cascette-installation" }
-cascette-protocol = { version = "0.2.0", path = "../cascette-protocol" }
-cascette-formats = { version = "0.2.0", path = "../cascette-formats" }
-cascette-crypto = { version = "0.2.0", path = "../cascette-crypto" }
-cascette-client-storage = { version = "0.2.0", path = "../cascette-client-storage" }
-cascette-maintenance = { version = "0.2.0", path = "../cascette-maintenance" }
+cascette-import = { version = "0.3.0", path = "../cascette-import" }
+cascette-installation = { version = "0.3.0", path = "../cascette-installation" }
+cascette-protocol = { version = "0.3.0", path = "../cascette-protocol" }
+cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
+cascette-client-storage = { version = "0.3.0", path = "../cascette-client-storage" }
+cascette-maintenance = { version = "0.3.0", path = "../cascette-maintenance" }
 
 # Error handling
 thiserror.workspace = true
