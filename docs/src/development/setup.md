@@ -6,14 +6,14 @@ This page covers the requirements and setup for developing cascette-rs.
 
 ### Rust Toolchain
 
-- **Minimum Supported Rust Version (MSRV)**: 1.92.0
+- **Minimum Supported Rust Version (MSRV)**: 1.98.0
 - **Edition**: Rust 2024
 
 Install the required toolchain:
 
 ```bash
-rustup install 1.92.0
-rustup default 1.92.0
+rustup install 1.98.0
+rustup default 1.98.0
 ```
 
 Required components:
@@ -73,7 +73,7 @@ cascette-rs/
 2. Verify the toolchain:
 
    ```bash
-   rustc --version  # Should be 1.92.0 or later
+   rustc --version  # Should be 1.98.0 or later
    cargo --version
    ```
 
@@ -132,9 +132,12 @@ All changes must pass the CI workflow before merging. Run these checks locally:
 ```bash
 # Full CI check (run before committing)
 cargo fmt --all -- --check && \
-cargo clippy --workspace --all-targets && \
-cargo nextest run --profile ci --workspace && \
-cargo doc --workspace --no-deps
+RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets && \
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --workspace && \
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --no-default-features --workspace && \
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --all-features --workspace && \
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps && \
+cargo deny check
 ```
 
 Individual checks:
@@ -142,9 +145,12 @@ Individual checks:
 | Command | Purpose |
 |---------|---------|
 | `cargo fmt --all -- --check` | Format verification |
-| `cargo clippy --workspace --all-targets` | Lint checks |
-| `cargo nextest run --profile ci --workspace` | Unit and integration tests |
-| `cargo doc --workspace --no-deps` | Documentation build |
+| `RUSTFLAGS="-D warnings" cargo check --workspace --all-targets` | Compilation check |
+| `RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets` | Lint checks |
+| `RUSTFLAGS="-D warnings" cargo nextest run --profile ci --workspace` | Unit and integration tests |
+| `RUSTFLAGS="-D warnings" cargo nextest run --profile ci --no-default-features --workspace` | Tests without default features |
+| `RUSTFLAGS="-D warnings" cargo nextest run --profile ci --all-features --workspace` | Tests with every feature enabled |
+| `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | Documentation build |
 | `cargo deny check` | Dependency audit |
 
 ### WASM Compatibility
@@ -154,6 +160,8 @@ Core libraries must compile to WASM:
 ```bash
 cargo check --target wasm32-unknown-unknown -p cascette-crypto
 cargo check --target wasm32-unknown-unknown -p cascette-formats
+cargo check --target wasm32-unknown-unknown -p cascette-cache
+cargo check --target wasm32-unknown-unknown -p cascette-protocol
 ```
 
 ## Documentation

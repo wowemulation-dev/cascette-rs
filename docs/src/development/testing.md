@@ -24,15 +24,26 @@ RUSTFLAGS="-D warnings" cargo nextest run --profile ci --workspace
 # Tests — no default features
 RUSTFLAGS="-D warnings" cargo nextest run --profile ci --no-default-features --workspace
 
+# Tests — all features (tls, streaming, metrics, tracing, local-install)
+RUSTFLAGS="-D warnings" cargo nextest run --profile ci --all-features --workspace
+
 # Documentation — warnings as errors
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
+# Dependency audit
+cargo deny check
+
 # WASM compilation check
-RUSTFLAGS="-D warnings" cargo check --target wasm32-unknown-unknown -p cascette-crypto -p cascette-formats
+RUSTFLAGS="-D warnings" cargo check --target wasm32-unknown-unknown -p cascette-crypto -p cascette-formats -p cascette-cache -p cascette-protocol
 ```
 
-All seven checks must pass before submitting changes. A PR that fails any
-of these will not be merged.
+All checks must pass before submitting changes. A PR that fails any of these
+will not be merged.
+
+The agent lifecycle test (`crates/cascette-agent/tests/lifecycle_test.rs`) runs
+in the default nextest suite. It drives HTTP request -> queue -> operation
+runner -> executor -> mock Ribbit. Tests marked `#[ignore]` require local data
+or `/dev/shm` and are not part of the default suite.
 
 ### Common Pitfalls
 
