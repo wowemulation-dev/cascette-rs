@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797719954445,
+  "lastUpdate": 1797720257514,
   "repoUrl": "https://github.com/wowemulation-dev/cascette-rs",
   "entries": {
     "Benchmark": [
@@ -1511,6 +1511,48 @@ window.BENCHMARK_DATA = {
             "name": "bpsv_generation/summary/all",
             "value": 232,
             "range": "± 7",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "committer": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "distinct": true,
+          "id": "b4d13a638051ccb0ddf90c213ef03653f572733a",
+          "message": "chore(release): prepare v0.3.0\n\nBump workspace version to 0.3.0, sync internal dependency pins and\nCargo.lock, and consolidate CHANGELOG entries into the 0.3.0 section.",
+          "timestamp": "2026-12-20T05:41:02+07:00",
+          "tree_id": "d3d60bfa5c0e7c23dd6401607542ca25e9846a99",
+          "url": "https://github.com/wowemulation-dev/cascette-rs/commit/b4d13a638051ccb0ddf90c213ef03653f572733a"
+        },
+        "date": 1797720257146,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "bpsv_generation/versions/wow",
+            "value": 1138,
+            "range": "± 9",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/cdns/wow",
+            "value": 969,
+            "range": "± 10",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/summary/all",
+            "value": 206,
+            "range": "± 1",
             "unit": "ns/iter"
           }
         ]
