@@ -149,10 +149,15 @@ impl AgentConfig {
 
         #[cfg(target_os = "macos")]
         {
-            dirs_next::data_dir()
-                .unwrap_or_else(|| PathBuf::from("/tmp"))
-                .join("Battle.net")
-                .join("Agent")
+            // dirs_next is not a dependency; build the macOS data directory
+            // (~/Library/Application Support) from HOME directly
+            let base = match std::env::var("HOME") {
+                Ok(home) => PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support"),
+                Err(_) => PathBuf::from("/tmp"),
+            };
+            base.join("Battle.net").join("Agent")
         }
 
         #[cfg(target_os = "linux")]
