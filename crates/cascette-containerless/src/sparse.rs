@@ -145,7 +145,6 @@ mod platform {
     // FSCTL constants.
     const FSCTL_SET_SPARSE: u32 = 0x000900c4;
     const FSCTL_SET_ZERO_DATA: u32 = 0x000980c8;
-    const FSCTL_QUERY_ALLOCATED_RANGES: u32 = 0x000940cf;
 
     #[repr(C)]
     struct FileSetSparseBuffer {
@@ -158,7 +157,8 @@ mod platform {
         beyond_final_zero: i64,
     }
 
-    extern "system" {
+    #[allow(unsafe_code)]
+    unsafe extern "system" {
         fn DeviceIoControl(
             h_device: *mut std::ffi::c_void,
             dw_io_control_code: u32,
@@ -184,6 +184,7 @@ mod platform {
 
     const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x00000200;
 
+    #[allow(unsafe_code)]
     pub fn set_sparse(path: &Path) -> ContainerlessResult<()> {
         let file = OpenOptions::new().write(true).open(path)?;
         let buf = FileSetSparseBuffer { set_sparse: 1 };
@@ -206,6 +207,7 @@ mod platform {
         Ok(())
     }
 
+    #[allow(unsafe_code)]
     pub fn clear_sparse(path: &Path) -> ContainerlessResult<()> {
         let file = OpenOptions::new().write(true).open(path)?;
         let buf = FileSetSparseBuffer { set_sparse: 0 };
@@ -228,6 +230,7 @@ mod platform {
         Ok(())
     }
 
+    #[allow(unsafe_code)]
     pub fn is_sparse(path: &Path) -> ContainerlessResult<bool> {
         let file = OpenOptions::new().read(true).open(path)?;
         let mut info = ByHandleFileInformation {
@@ -241,6 +244,7 @@ mod platform {
         Ok(info.dw_file_attributes & FILE_ATTRIBUTE_SPARSE_FILE != 0)
     }
 
+    #[allow(unsafe_code)]
     pub fn punch_hole(path: &Path, offset: u64, length: u64) -> ContainerlessResult<()> {
         let file = OpenOptions::new().write(true).open(path)?;
         let data = FileZeroDataInformation {
