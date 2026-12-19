@@ -140,7 +140,7 @@ cargo deny check --all-features
 mise run lint
 ```
 
-**GitHub Actions workflows**: When committing changes to `.github/workflows/`, run `jactionlint` and ensure it passes without warnings or errors. The tool is managed by mise (`jactionlint` on the PATH, or `mise exec -- jactionlint`). It lints the workflows in `.github/workflows/`, composite actions, and `.github/dependabot.yml`.
+**GitHub Actions workflows**: When committing changes to `.github/workflows/`, run `arbitre` and ensure it passes without warnings or errors. The tool is managed by mise (`arbitre` on the PATH, or `mise exec -- arbitre`). It lints the workflows in `.github/workflows/`, composite actions, and `.github/dependabot.yml`.
 
 ### Cargo Aliases (defined in .cargo/config.toml)
 
