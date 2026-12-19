@@ -35,7 +35,9 @@ HTTP wrapper at `http://{region}.patch.battle.net:1119`
 
 Secure wrapper at `https://{region}.version.battle.net` (standard HTTPS port 443)
 
-- **Same endpoints as HTTP TACT v1**
+- **Endpoints**: `/v2/products/{product}/versions`,
+  `/v2/products/{product}/cdns`, `/v2/products/{product}/bgdl`, and
+  `/v2/summary` (some deployments also expose `/v2/products/summary`)
 
 - **TLS encryption**: Standard HTTPS security
 
@@ -78,9 +80,9 @@ sequenceDiagram
 | Endpoint | TCP Ribbit | HTTP TACT v1 | HTTPS TACT v2 |
 |----------|------------|---------------|---------------|
 | Summary | `v1/summary` | ✗ | `/v2/summary` |
-| Product versions | `v1/products/{product}/versions` | `/{product}/versions` | `/{product}/versions` |
-| CDN config | `v1/products/{product}/cdns` | `/{product}/cdns` | `/{product}/cdns` |
-| Background download | `v1/products/{product}/bgdl` | `/{product}/bgdl` | `/{product}/bgdl` |
+| Product versions | `v1/products/{product}/versions` | `/{product}/versions` | `/v2/products/{product}/versions` |
+| CDN config | `v1/products/{product}/cdns` | `/{product}/cdns` | `/v2/products/{product}/cdns` |
+| Background download | `v1/products/{product}/bgdl` | `/{product}/bgdl` | `/v2/products/{product}/bgdl` |
 | Certificates | `v1/certs/{id}` | ✗ | ✗ |
 | OCSP | `v1/ocsp/{id}` | ✗ | ✗ |
 

@@ -14,7 +14,8 @@ HTTP/HTTPS endpoints, with automatic failover and load balancing capabilities.
 ### Product Discovery
 
 Product discovery begins with a summary query. On HTTPS TACT v2, this is
-`/v2/summary`; on TCP Ribbit, this is `v1/summary`:
+`/v2/summary` (some deployments also expose `/v2/products/summary`);
+on TCP Ribbit, this is `v1/summary`:
 
 ```mermaid
 sequenceDiagram

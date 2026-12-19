@@ -11,6 +11,8 @@ use crate::error::{ProtocolError, Result};
 pub struct TactClient {
     client: Client,
     base_url: String,
+    /// Whether this client uses the HTTPS TACT v2 protocol conventions.
+    use_https: bool,
     // On WASM, timeout is stored for API compatibility but not enforced
     // (browser manages timeouts via Fetch API)
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -20,7 +22,7 @@ pub struct TactClient {
 impl TactClient {
     /// Create a new TACT client
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn new(base_url: String, _use_https: bool) -> Result<Self> {
+    pub fn new(base_url: String, use_https: bool) -> Result<Self> {
         crate::transport::ensure_crypto_provider();
         let client = Client::builder()
             .pool_idle_timeout(Duration::from_secs(90))
@@ -31,6 +33,7 @@ impl TactClient {
         Ok(Self {
             client,
             base_url,
+            use_https,
             timeout: Duration::from_secs(30),
         })
     }
@@ -40,12 +43,13 @@ impl TactClient {
     /// On WASM, connection pooling and timeout settings are not supported
     /// as the browser manages these via the Fetch API.
     #[cfg(target_arch = "wasm32")]
-    pub fn new(base_url: String, _use_https: bool) -> Result<Self> {
+    pub fn new(base_url: String, use_https: bool) -> Result<Self> {
         let client = Client::builder().build()?;
 
         Ok(Self {
             client,
             base_url,
+            use_https,
             timeout: Duration::from_secs(30), // Stored for API compatibility but not enforced
         })
     }
@@ -55,30 +59,75 @@ impl TactClient {
         Self::new(region.tact_https_url().to_string(), true)
     }
 
+    /// Resolve a logical Ribbit endpoint into the protocol-specific path.
+    ///
+    /// - TACT v2 (HTTPS): `/v2/products/{product}/{endpoint}` and
+    ///   `/v2/summary`
+    /// - TACT v1 (HTTP): `/{product}/{endpoint}`
+    ///
+    /// The legacy Ribbit form `v1/products/{product}/...` is accepted for
+    /// both protocols. The returned fallback path is only used for the
+    /// summary endpoint, where deployments may also expose
+    /// `/v2/products/summary`.
+    fn resolve_endpoint(&self, endpoint: &str) -> (String, Option<String>) {
+        let path = endpoint.trim_start_matches('/');
+
+        if path == "v1/summary" || path == "v2/summary" || path == "v2/products/summary" {
+            return (
+                "/v2/summary".to_string(),
+                Some("/v2/products/summary".to_string()),
+            );
+        }
+
+        if let Some(rest) = path.strip_prefix("v1/products/") {
+            if self.use_https {
+                return (format!("/v2/products/{rest}"), None);
+            }
+            return (format!("/{rest}"), None);
+        }
+
+        if let Some(rest) = path.strip_prefix("v2/products/") {
+            if self.use_https {
+                return (format!("/v2/products/{rest}"), None);
+            }
+            return (format!("/{rest}"), None);
+        }
+
+        if self.use_https {
+            if path.starts_with("v1/") || path.starts_with("v2/") {
+                return (format!("/{path}"), None);
+            }
+            if !path.is_empty() {
+                return (format!("/v2/products/{path}"), None);
+            }
+        }
+
+        if path.is_empty() {
+            return ("/".to_string(), None);
+        }
+        (format!("/{path}"), None)
+    }
+
+    fn build_url(&self, endpoint: &str) -> String {
+        format!("{}{}", self.base_url.trim_end_matches('/'), endpoint)
+    }
+
     /// Query TACT endpoint
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn query(&self, endpoint: &str) -> Result<BpsvDocument> {
-        // Transform TCP Ribbit endpoint format to TACT format
-        // TCP: v1/summary -> TACT v2: /v2/summary
-        // TCP: v1/products/{product}/versions -> TACT: /{product}/versions
-        let tact_endpoint = if endpoint == "v1/summary" {
-            "/v2/summary"
-        } else if endpoint.starts_with("v1/products/") {
-            endpoint.strip_prefix("v1/products").unwrap_or(endpoint)
-        } else {
-            endpoint
-        };
+        let (tact_endpoint, fallback_endpoint) = self.resolve_endpoint(endpoint);
 
-        // Ensure proper URL construction with slash
-        let url = if tact_endpoint.starts_with('/') {
-            format!("{}{}", self.base_url, tact_endpoint)
-        } else {
-            format!("{}/{}", self.base_url, tact_endpoint)
-        };
-
+        let mut url = self.build_url(&tact_endpoint);
         tracing::debug!("TACT request URL: {}", url);
 
-        let response = self.client.get(&url).timeout(self.timeout).send().await?;
+        let mut response = self.client.get(&url).timeout(self.timeout).send().await?;
+        if response.status() == StatusCode::NOT_FOUND
+            && let Some(fallback) = fallback_endpoint
+        {
+            url = self.build_url(&fallback);
+            tracing::debug!("TACT fallback request URL: {}", url);
+            response = self.client.get(&url).timeout(self.timeout).send().await?;
+        }
 
         // Check status
         match response.status() {
@@ -100,28 +149,20 @@ impl TactClient {
     /// rely on the browser's default timeout behavior.
     #[cfg(target_arch = "wasm32")]
     pub async fn query(&self, endpoint: &str) -> Result<BpsvDocument> {
-        // Transform TCP Ribbit endpoint format to TACT format
-        // TCP: v1/summary -> TACT v2: /v2/summary
-        // TCP: v1/products/{product}/versions -> TACT: /{product}/versions
-        let tact_endpoint = if endpoint == "v1/summary" {
-            "/v2/summary"
-        } else if endpoint.starts_with("v1/products/") {
-            endpoint.strip_prefix("v1/products").unwrap_or(endpoint)
-        } else {
-            endpoint
-        };
+        let (tact_endpoint, fallback_endpoint) = self.resolve_endpoint(endpoint);
 
-        // Ensure proper URL construction with slash
-        let url = if tact_endpoint.starts_with('/') {
-            format!("{}{}", self.base_url, tact_endpoint)
-        } else {
-            format!("{}/{}", self.base_url, tact_endpoint)
-        };
-
+        let mut url = self.build_url(&tact_endpoint);
         tracing::debug!("TACT request URL: {}", url);
 
         // On WASM, timeout() is not available on the request builder
-        let response = self.client.get(&url).send().await?;
+        let mut response = self.client.get(&url).send().await?;
+        if response.status() == StatusCode::NOT_FOUND
+            && let Some(fallback) = fallback_endpoint
+        {
+            url = self.build_url(&fallback);
+            tracing::debug!("TACT fallback request URL: {}", url);
+            response = self.client.get(&url).send().await?;
+        }
 
         // Check status
         match response.status() {
@@ -168,7 +209,7 @@ mod tests {
         let bpsv_data = create_valid_bpsv();
 
         Mock::given(method("GET"))
-            .and(path("/wow/versions"))
+            .and(path("/v2/products/wow/versions"))
             .respond_with(ResponseTemplate::new(200).set_body_string(bpsv_data))
             .mount(&mock_server)
             .await;
@@ -186,7 +227,7 @@ mod tests {
         let mock_server = MockServer::start().await;
 
         Mock::given(method("GET"))
-            .and(path("/nonexistent"))
+            .and(path("/v2/products/nonexistent"))
             .respond_with(ResponseTemplate::new(404))
             .mount(&mock_server)
             .await;
@@ -206,7 +247,7 @@ mod tests {
         let mock_server = MockServer::start().await;
 
         Mock::given(method("GET"))
-            .and(path("/wow/versions"))
+            .and(path("/v2/products/wow/versions"))
             .respond_with(ResponseTemplate::new(429))
             .mount(&mock_server)
             .await;
@@ -226,7 +267,7 @@ mod tests {
         let mock_server = MockServer::start().await;
 
         Mock::given(method("GET"))
-            .and(path("/wow/versions"))
+            .and(path("/v2/products/wow/versions"))
             .respond_with(ResponseTemplate::new(503))
             .mount(&mock_server)
             .await;
@@ -246,7 +287,7 @@ mod tests {
         let mock_server = MockServer::start().await;
 
         Mock::given(method("GET"))
-            .and(path("/wow/versions"))
+            .and(path("/v2/products/wow/versions"))
             .respond_with(ResponseTemplate::new(500))
             .mount(&mock_server)
             .await;
@@ -267,7 +308,7 @@ mod tests {
         let invalid_bpsv = "invalid bpsv data";
 
         Mock::given(method("GET"))
-            .and(path("/wow/versions"))
+            .and(path("/v2/products/wow/versions"))
             .respond_with(ResponseTemplate::new(200).set_body_string(invalid_bpsv))
             .mount(&mock_server)
             .await;
@@ -287,9 +328,9 @@ mod tests {
         let mock_server = MockServer::start().await;
         let bpsv_data = create_valid_bpsv();
 
-        // TACT endpoints transform v1/products/ to direct product path
+        // TACT v2 endpoints map v1/products/ to /v2/products/
         Mock::given(method("GET"))
-            .and(path("/wow/versions"))
+            .and(path("/v2/products/wow/versions"))
             .respond_with(ResponseTemplate::new(200).set_body_string(bpsv_data))
             .mount(&mock_server)
             .await;
@@ -305,7 +346,7 @@ mod tests {
         let mock_server = MockServer::start().await;
         let summary_bpsv = "Product!STRING:0|Seqn!DEC:4|Flags!STRING:0\n## seqn = 100\nwow|100|\n";
 
-        // v1/summary should map to /v2/summary
+        // v1/summary maps to the Agent's /v2/summary endpoint
         Mock::given(method("GET"))
             .and(path("/v2/summary"))
             .respond_with(ResponseTemplate::new(200).set_body_string(summary_bpsv))
@@ -318,6 +359,39 @@ mod tests {
         assert!(result.is_ok());
         let doc = result.expect("Operation should succeed");
         assert!(!doc.rows().is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_summary_alternate_path_fallback() {
+        let mock_server = MockServer::start().await;
+        let summary_bpsv = "Product!STRING:0|Seqn!DEC:4|Flags!STRING:0\n## seqn = 100\nwow|100|\n";
+
+        // Only /v2/products/summary is available.
+        Mock::given(method("GET"))
+            .and(path("/v2/products/summary"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(summary_bpsv))
+            .mount(&mock_server)
+            .await;
+
+        let client = TactClient::new(mock_server.uri(), true).expect("Operation should succeed");
+        let result = client.query("v1/summary").await;
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_http_v1_products_endpoint() {
+        let mock_server = MockServer::start().await;
+        let bpsv_data = create_valid_bpsv();
+
+        Mock::given(method("GET"))
+            .and(path("/wow/versions"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(bpsv_data))
+            .mount(&mock_server)
+            .await;
+
+        let client = TactClient::new(mock_server.uri(), false).expect("Operation should succeed");
+        let result = client.query("v1/products/wow/versions").await;
+        assert!(result.is_ok());
     }
 
     #[tokio::test]
