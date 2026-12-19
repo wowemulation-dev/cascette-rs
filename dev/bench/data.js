@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1772171726679,
+  "lastUpdate": 1797719954445,
   "repoUrl": "https://github.com/wowemulation-dev/cascette-rs",
   "entries": {
     "Benchmark": [
@@ -1469,6 +1469,48 @@ window.BENCHMARK_DATA = {
             "name": "bpsv_generation/summary/all",
             "value": 198,
             "range": "± 1",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c2a636a995c2e29722b81e7db8a33ffd2ee29ee4",
+          "message": "Merge pull request #48 from wowemulation-dev/feat/new-crates\n\nfeat: add agent-based install, update, repair, and maintenance support",
+          "timestamp": "2026-12-20T05:36:07+07:00",
+          "tree_id": "2095744a585c8cc1295a5af7ee970d290bcf2b49",
+          "url": "https://github.com/wowemulation-dev/cascette-rs/commit/c2a636a995c2e29722b81e7db8a33ffd2ee29ee4"
+        },
+        "date": 1797719953382,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "bpsv_generation/versions/wow",
+            "value": 1169,
+            "range": "± 6",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/cdns/wow",
+            "value": 1043,
+            "range": "± 10",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/summary/all",
+            "value": 232,
+            "range": "± 7",
             "unit": "ns/iter"
           }
         ]
