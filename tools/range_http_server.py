@@ -151,11 +151,21 @@ class ThreadPoolHTTPServer(ThreadingMixIn, HTTPServer):
             return
         super().handle_error(request, client_address)
 
-    def cache_get(self, path):
-        """Return cached bytes for path or None; refresh LRU order on hit."""
+    def cache_get(self, path, mtime=None, size=None):
+        """Return cached bytes for path or None; refresh LRU order on hit.
+
+        The entry is only valid while the file's mtime and size match; a
+        changed file falls through as a miss so a stale blob is never
+        served under a fresh Content-Length.
+        """
         with self.cache_lock:
             hit = self.cache.get(path)
             if hit is None:
+                self._bump("cache_misses")
+                return None
+            if mtime is not None and (hit[0] != mtime or hit[1] != size):
+                del self.cache[path]
+                self.cache_bytes -= len(hit[2])
                 self._bump("cache_misses")
                 return None
             self.cache.move_to_end(path)
@@ -191,6 +201,12 @@ class RangeHTTPRequestHandler(SimpleHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
+    # A single keep-alive connection doing sequential small Range requests
+    # (the WoW client's streaming downloader) hits Nagle + delayed-ACK:
+    # measured 41 ms median per 35 KB request without this, 0.1 ms with
+    # TCP_NODELAY set.
+    disable_nagle_algorithm = True
+
     # Close keep-alive connections idle for >10s so they do not hold a
     # pool worker indefinitely (CLOSE-WAIT accumulation stalled installs).
     timeout = 10
@@ -201,7 +217,7 @@ class RangeHTTPRequestHandler(SimpleHTTPRequestHandler):
 
     def send_head(self):  # type: ignore[override]  # returns _BoundedFile/_BytesSource, a compatible file-like
         """Serve a GET request, handling Range headers."""
-        if self.path.split("?", 1)[0] == "/healthz":
+        if self.path.split("?", 1)[0] in ("/healthz", "/health"):
             return self._serve_healthz()
 
         path = self.translate_path(self.path)
@@ -255,7 +271,9 @@ class RangeHTTPRequestHandler(SimpleHTTPRequestHandler):
         # repeated disk reads of the encoding file, configs and manifests
         # across client startups.
         cacheable = file_size <= MAX_CACHE_FILE_SIZE
-        cached = self.srv().cache_get(path) if cacheable else None
+        cached = (
+            self.srv().cache_get(path, fs.st_mtime, file_size) if cacheable else None
+        )
         if cached is not None:
             f.close()
             self._emit_headers(206 if is_range else 200, ctype,
@@ -316,6 +334,10 @@ class RangeHTTPRequestHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Last-Modified", self.date_time_string(mtime))
+        # Ribbit v2 clients (1.15.6+ era) validate that the response echoes
+        # the requested location; without this header they report
+        # HTTP_RESPONSE_UNDEFINED (1099) and refuse the payload.
+        self.send_header("ACTUAL_LOCATION", self.path)
         self.end_headers()
 
     def _read_full(self, f, path, mtime, file_size):

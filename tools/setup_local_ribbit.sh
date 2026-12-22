@@ -24,6 +24,12 @@
 #   tools/setup_local_ribbit.sh EU wow 31650 \
 #     /run/media/$USER/NGDP/mirrors/cdn.blizzard.com \
 #     localhost:8000 tpr/wow
+#
+# Legacy format (WoW 6.x and earlier): set LEGACY_RIBBIT=1 to emit the old
+# 3-column cdns header (Name|Path|Hosts) and drop any "## seqn" line from
+# versions. The 6.0.2 client rejects the modern 5-column cdns and a seqn
+# line (parse fails silently; CAS init then reports "provided version and
+# cdn info strings").
 
 set -euo pipefail
 
@@ -53,6 +59,21 @@ mkdir -p "${dst_dir}"
 
 echo "fetching ${src_versions}"
 curl -fsSL "${src_versions}" -o "${dst_dir}/versions"
+if [[ "${LEGACY_RIBBIT:-0}" == "1" ]]; then
+  # Drop "## seqn" lines and project rows onto the 5 columns the 6.x
+  # client parses (the Arctium archive serves 7 columns, Keyring and
+  # ProductConfig included, for 6.2.4+).
+  awk -F'|' -v OFS='|' '
+    /^## / { next }
+    NR == 1 {
+      for (i = 1; i <= NF; i++) { n = $i; sub(/!.*/, "", n); idx[n] = i }
+      print "Region!STRING:0|BuildConfig!HEX:16|CDNConfig!HEX:16|BuildId!DEC:4|VersionsName!String:0"
+      next
+    }
+    { print $idx["Region"], $idx["BuildConfig"], $idx["CDNConfig"], $idx["BuildId"], $idx["VersionsName"] }
+  ' "${dst_dir}/versions" > "${dst_dir}/versions.tmp"
+  mv "${dst_dir}/versions.tmp" "${dst_dir}/versions"
+fi
 
 echo "fetching ${src_cdns}"
 curl -fsSL "${src_cdns}" > "${dst_dir}/cdns.orig"
@@ -61,15 +82,24 @@ curl -fsSL "${src_cdns}" > "${dst_dir}/cdns.orig"
 # The format is BPSV with header "Name|Path|Hosts|Servers|ConfigPath".
 # Each data row keeps Name, Path, and ConfigPath; Hosts becomes the local
 # host and Servers becomes http://<host> with no query parameters.
-awk -F'|' -v OFS='|' -v host="${host}" '
-  /^#/    { print; next }
-  NR == 1 { print; next }     # header row, keep as-is
-  NF >= 5 {
-    $3 = host
-    $4 = "http://" host
-    print
-  }
-' "${dst_dir}/cdns.orig" > "${dst_dir}/cdns"
+# With LEGACY_RIBBIT=1 emit the old 3-column header Name|Path|Hosts.
+if [[ "${LEGACY_RIBBIT:-0}" == "1" ]]; then
+  awk -F'|' -v OFS='|' -v host="${host}" '
+    /^#/    { next }
+    NR == 1 { print "Name!STRING:0|Path!STRING:0|Hosts!STRING:0"; next }
+    NF >= 5 { print $1, $2, host }
+  ' "${dst_dir}/cdns.orig" > "${dst_dir}/cdns"
+else
+  awk -F'|' -v OFS='|' -v host="${host}" '
+    /^#/    { print; next }
+    NR == 1 { print; next }     # header row, keep as-is
+    NF >= 5 {
+      $3 = host
+      $4 = "http://" host
+      print
+    }
+  ' "${dst_dir}/cdns.orig" > "${dst_dir}/cdns"
+fi
 rm -f "${dst_dir}/cdns.orig"
 
 echo
