@@ -40,7 +40,7 @@ rand = { workspace = true }
 cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
 
 # Native platform dependencies
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 tokio = { workspace = true, features = ["time", "sync", "io-util"] }
 reqwest = { workspace = true }
 rustls = { workspace = true }
@@ -52,7 +52,7 @@ cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
 libc = "0.2"
 
 # WASM platform dependencies
-[target.'cfg(target_arch = "wasm32")'.dependencies]
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 # WASM-compatible tokio - only sync primitives
 tokio = { version = "1.50", default-features = false, features = ["sync"] }
 # base64 for WASM storage encodings

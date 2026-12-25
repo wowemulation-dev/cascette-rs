@@ -19,7 +19,7 @@ use crate::error::Result;
 // Native platform implementation (full caching support)
 // ============================================================================
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 mod native {
     use super::{CacheConfig, CacheError, CacheStats, Duration, Result};
     use bytes::Bytes;
@@ -236,7 +236,7 @@ mod native {
 // WASM platform implementation (LocalStorage-based caching)
 // ============================================================================
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod wasm {
     use super::{CacheConfig, CacheError, CacheStats, Duration, Result};
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -539,10 +539,10 @@ mod wasm {
 // Public exports
 // ============================================================================
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub use native::ProtocolCache;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use wasm::ProtocolCache;
 
 /// Cache statistics for monitoring

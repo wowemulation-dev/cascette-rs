@@ -199,7 +199,7 @@ impl<K: CacheKey + 'static> DiskCache<K> {
                     if current_entries > config.max_files
                         || config
                             .max_disk_bytes
-                            .is_some_and(|max| current_disk_usage > max as u64)
+                            .is_some_and(|max| current_disk_usage > max)
                     {
                         let excess_count = if current_entries > config.max_files {
                             current_entries - (config.max_files * 90 / 100) // Evict to 90% capacity
@@ -409,7 +409,9 @@ impl<K: CacheKey + 'static> DiskCache<K> {
             max_memory_usage_bytes: self
                 .config
                 .max_disk_bytes
-                .unwrap_or(current_disk_usage as usize),
+                .unwrap_or(current_disk_usage)
+                .try_into()
+                .unwrap_or(usize::MAX),
             created_at_ms: now_ms,
             updated_at_ms: now_ms,
             avg_get_time: Duration::ZERO, // Would need separate tracking
@@ -468,7 +470,7 @@ impl<K: CacheKey + 'static> DiskCache<K> {
     }
 }
 
-#[async_trait]
+#[async_trait(?Send)]
 impl<K: CacheKey + 'static> AsyncCache<K> for DiskCache<K> {
     async fn get(&self, key: &K) -> CacheResult<Option<Bytes>> {
         let start_time = Instant::now();
