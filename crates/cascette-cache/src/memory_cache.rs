@@ -366,7 +366,8 @@ impl<K: CacheKey + 'static> MemoryCache<K> {
     }
 }
 
-#[async_trait(?Send)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl<K: CacheKey + 'static> AsyncCache<K> for MemoryCache<K> {
     async fn get(&self, key: &K) -> CacheResult<Option<Bytes>> {
         let start_time = Instant::now();
