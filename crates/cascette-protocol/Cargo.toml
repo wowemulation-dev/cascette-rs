@@ -41,15 +41,15 @@ rsa = { workspace = true }
 sha2 = { workspace = true }
 digest = { workspace = true }
 base64 = { workspace = true }
+cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
+cascette-cache = { version = "0.3.0", path = "../cascette-cache" }
+cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
 
 # Native platform dependencies (tokio with full features, reqwest, internal crates)
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 reqwest = { workspace = true }
 rustls = { workspace = true }
-cascette-formats = { version = "0.3.0", path = "../cascette-formats" }
-cascette-cache = { version = "0.3.0", path = "../cascette-cache" }
-cascette-crypto = { version = "0.3.0", path = "../cascette-crypto" }
 
 # Browser WASM (wasm32-unknown-unknown) — not WASI
 [target.'cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))'.dependencies]
