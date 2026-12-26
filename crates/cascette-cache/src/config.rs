@@ -15,7 +15,7 @@ use std::{path::PathBuf, time::Duration};
 pub struct MemoryCacheConfig {
     pub max_entries: usize,
     /// Bytes; None for unlimited
-    pub max_memory_bytes: Option<usize>,
+    pub max_memory_bytes: Option<u64>,
     /// None for no expiration
     pub default_ttl: Option<Duration>,
     pub eviction_policy: EvictionPolicy,
@@ -48,7 +48,7 @@ impl MemoryCacheConfig {
         self
     }
 
-    pub fn with_max_memory(mut self, max_bytes: usize) -> Self {
+    pub fn with_max_memory(mut self, max_bytes: u64) -> Self {
         self.max_memory_bytes = Some(max_bytes);
         self
     }
@@ -88,7 +88,7 @@ pub struct DiskCacheConfig {
     pub cache_dir: PathBuf,
     pub max_files: usize,
     /// Bytes; None for unlimited
-    pub max_disk_bytes: Option<usize>,
+    pub max_disk_bytes: Option<u64>,
     /// None for no expiration
     pub default_ttl: Option<Duration>,
     pub eviction_policy: EvictionPolicy,
@@ -132,7 +132,7 @@ impl DiskCacheConfig {
         self
     }
 
-    pub fn with_max_disk_usage(mut self, max_bytes: usize) -> Self {
+    pub fn with_max_disk_usage(mut self, max_bytes: u64) -> Self {
         self.max_disk_bytes = Some(max_bytes);
         self
     }
@@ -524,11 +524,19 @@ mod tests {
     fn test_memory_cache_config_overflow_resistance() {
         let config = MemoryCacheConfig::new()
             .with_max_entries(usize::MAX)
-            .with_max_memory(usize::MAX);
+            .with_max_memory(u64::MAX);
 
         assert!(config.validate().is_ok());
         assert_eq!(config.max_entries, usize::MAX);
-        assert_eq!(config.max_memory_bytes, Some(usize::MAX));
+        assert_eq!(config.max_memory_bytes, Some(u64::MAX));
+    }
+
+    #[test]
+    fn test_disk_cache_config_large_byte_limit() {
+        let config = DiskCacheConfig::new("cache").with_max_disk_usage(u64::MAX);
+
+        assert!(config.validate().is_ok());
+        assert_eq!(config.max_disk_bytes, Some(u64::MAX));
     }
 
     #[test]
@@ -654,7 +662,7 @@ mod tests {
         for i in 0..100 {
             let memory_config = MemoryCacheConfig::new()
                 .with_max_entries(1000 + i)
-                .with_max_memory((1024 * 1024) + (i * 1024));
+                .with_max_memory((1024 * 1024) + (i as u64 * 1024));
             config = config.add_memory_layer(memory_config);
         }
 
