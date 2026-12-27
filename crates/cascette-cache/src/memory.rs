@@ -1018,11 +1018,8 @@ impl BackgroundMemoryManager {
             let reuses = stats.reuses_by_type.get(&content_type).unwrap_or(&0);
             let avg_size = stats.avg_size_by_type.get(&content_type).unwrap_or(&0);
 
-            let was_reused = if *allocations > 0 {
-                (*reuses as f64) / (*allocations as f64) > 0.5
-            } else {
-                false
-            };
+            // Short-circuit: the division only runs when allocations > 0.
+            let was_reused = *allocations > 0 && (*reuses as f64) / (*allocations as f64) > 0.5;
 
             if let Ok(mut patterns) = usage_patterns.write()
                 && let Some(pattern) = patterns.get_mut(&content_type)

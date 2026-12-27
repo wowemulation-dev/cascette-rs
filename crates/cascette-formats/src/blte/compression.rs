@@ -418,6 +418,231 @@ fn decompress_lz4_bnl(data: &[u8]) -> BlteResult<Vec<u8>> {
     Ok(output)
 }
 
+/// Encryption specification for BLTE chunks
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncryptionSpec {
+    /// 64-bit key name
+    pub key_name: u64,
+    /// 32-bit initialization vector
+    pub iv: [u8; 4],
+    /// Encryption type (0x53 for `Salsa20`, 0x41 for `ARC4`)
+    pub encryption_type: u8,
+}
+
+impl EncryptionSpec {
+    /// Create new encryption specification for `Salsa20`
+    pub fn salsa20(key_name: u64, iv: [u8; 4]) -> Self {
+        Self {
+            key_name,
+            iv,
+            encryption_type: 0x53, // 'S' for Salsa20
+        }
+    }
+
+    /// Create new encryption specification for `ARC4`
+    pub fn arc4(key_name: u64, iv: [u8; 4]) -> Self {
+        Self {
+            key_name,
+            iv,
+            encryption_type: 0x41, // 'A' for ARC4
+        }
+    }
+
+    /// Check if this is `Salsa20` encryption
+    pub fn is_salsa20(&self) -> bool {
+        self.encryption_type == 0x53
+    }
+
+    /// Check if this is `ARC4` encryption
+    pub fn is_arc4(&self) -> bool {
+        self.encryption_type == 0x41
+    }
+}
+
+/// Encrypt chunk data with BLTE encryption format
+///
+/// Format: `[key_name_size:1] [key_name:8] [iv_size:1] [iv:4] [type:1] [encrypted_data...]`
+///
+/// Note: The caller must prepend the 0x45 mode byte
+pub fn encrypt_chunk_with_key(
+    data: &[u8],
+    spec: EncryptionSpec,
+    key: &[u8; 16],
+    block_index: usize,
+) -> BlteResult<Vec<u8>> {
+    // Encrypt the data based on encryption type
+    let encrypted_data = match spec.encryption_type {
+        0x53 => {
+            // Salsa20 encryption
+            encrypt_salsa20(data, key, &spec.iv, block_index).map_err(|e| {
+                BlteError::CompressionError(format!("Salsa20 encryption failed: {e}"))
+            })?
+        }
+        0x41 => {
+            // ARC4 encryption
+            let mut cipher = cascette_crypto::Arc4Cipher::new(key.as_slice()).map_err(|e| {
+                BlteError::CompressionError(format!("ARC4 initialization failed: {e}"))
+            })?;
+
+            cipher.encrypt(data)
+        }
+        _ => {
+            return Err(BlteError::CompressionError(format!(
+                "Unknown encryption type: 0x{:02X}",
+                spec.encryption_type
+            )));
+        }
+    };
+
+    // Build encrypted chunk header
+    let mut result = Vec::new();
+
+    // Key name size (always 8 for 64-bit keys)
+    result.push(8);
+
+    // Key name (64-bit little-endian)
+    result.extend_from_slice(&spec.key_name.to_le_bytes());
+
+    // IV size (always 4)
+    result.push(4);
+
+    // IV (4 bytes)
+    result.extend_from_slice(&spec.iv);
+
+    // Encryption type
+    result.push(spec.encryption_type);
+
+    // Encrypted data
+    result.extend_from_slice(&encrypted_data);
+
+    Ok(result)
+}
+
+/// Parse and decrypt encrypted chunk data
+///
+/// Expects data without the 0x45 mode byte
+pub fn decrypt_chunk_with_keys(
+    data: &[u8],
+    key_store: &dyn TactKeyProvider,
+    block_index: usize,
+) -> BlteResult<Vec<u8>> {
+    if data.len() < 17 {
+        return Err(BlteError::CompressionError(format!(
+            "Encrypted chunk too short: {} bytes (minimum 17)",
+            data.len()
+        )));
+    }
+
+    let mut offset = 0;
+
+    // Read key name size
+    let key_name_size = data[offset];
+    offset += 1;
+
+    if key_name_size != 8 {
+        return Err(BlteError::CompressionError(format!(
+            "Invalid key name size: {key_name_size} (expected 8)"
+        )));
+    }
+
+    if data.len() < offset + 8 {
+        return Err(BlteError::CompressionError(
+            "Encrypted chunk too short for key name".to_string(),
+        ));
+    }
+
+    // Read key name (64-bit little-endian)
+    let key_name = u64::from_le_bytes(
+        data[offset..offset + 8]
+            .try_into()
+            .map_err(|_| BlteError::CompressionError("Invalid key name".to_string()))?,
+    );
+    offset += 8;
+
+    // Look up key
+    let key = key_store
+        .get_key(key_name)
+        .map_err(|e| BlteError::CompressionError(format!("Key lookup failed: {e}")))?
+        .ok_or_else(|| {
+            BlteError::CompressionError(format!("Encryption key not found: 0x{key_name:016X}"))
+        })?;
+
+    if data.len() < offset + 1 {
+        return Err(BlteError::CompressionError(
+            "Encrypted chunk too short for IV size".to_string(),
+        ));
+    }
+
+    // Read IV size (must be 4 or 8, matching TACTSharp and CascLib)
+    let iv_size = data[offset];
+    offset += 1;
+
+    if iv_size != 4 && iv_size != 8 {
+        return Err(BlteError::InvalidIvSize { actual: iv_size });
+    }
+
+    let iv_len = iv_size as usize;
+    if data.len() < offset + iv_len {
+        return Err(BlteError::CompressionError(
+            "Encrypted chunk too short for IV".to_string(),
+        ));
+    }
+
+    // Read IV (4 or 8 bytes)
+    let iv = &data[offset..offset + iv_len];
+    offset += iv_len;
+
+    if data.len() < offset + 1 {
+        return Err(BlteError::CompressionError(
+            "Encrypted chunk too short for encryption type".to_string(),
+        ));
+    }
+
+    // Read encryption type
+    let encryption_type = data[offset];
+    offset += 1;
+
+    // Get encrypted data
+    let encrypted_data = &data[offset..];
+
+    // Decrypt based on encryption type
+    let decrypted_data = match encryption_type {
+        0x53 => {
+            // Salsa20 decryption (accepts 4 or 8 byte IV)
+            decrypt_salsa20(encrypted_data, &key, iv, block_index).map_err(|e| {
+                BlteError::CompressionError(format!("Salsa20 decryption failed: {e}"))
+            })?
+        }
+        0x41 => {
+            // ARC4 decryption
+            let mut cipher = cascette_crypto::Arc4Cipher::new(key.as_slice()).map_err(|e| {
+                BlteError::CompressionError(format!("ARC4 initialization failed: {e}"))
+            })?;
+
+            cipher.decrypt(encrypted_data)
+        }
+        _ => {
+            return Err(BlteError::CompressionError(format!(
+                "Unknown encryption type: 0x{encryption_type:02X}"
+            )));
+        }
+    };
+
+    // Check if decrypted data has a compression mode marker
+    if !decrypted_data.is_empty()
+        && let Some(inner_mode) = CompressionMode::from_byte(decrypted_data[0])
+    {
+        // Nested encryption (E inside E) is not valid
+        if inner_mode == CompressionMode::Encrypted {
+            return Err(BlteError::NestedEncryption);
+        }
+        // Decompress the decrypted data
+        return decompress_chunk(&decrypted_data[1..], inner_mode);
+    }
+
+    Ok(decrypted_data)
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
@@ -1030,229 +1255,4 @@ mod tests {
                 .contains("nested encryption")
         );
     }
-}
-
-/// Encryption specification for BLTE chunks
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EncryptionSpec {
-    /// 64-bit key name
-    pub key_name: u64,
-    /// 32-bit initialization vector
-    pub iv: [u8; 4],
-    /// Encryption type (0x53 for `Salsa20`, 0x41 for `ARC4`)
-    pub encryption_type: u8,
-}
-
-impl EncryptionSpec {
-    /// Create new encryption specification for `Salsa20`
-    pub fn salsa20(key_name: u64, iv: [u8; 4]) -> Self {
-        Self {
-            key_name,
-            iv,
-            encryption_type: 0x53, // 'S' for Salsa20
-        }
-    }
-
-    /// Create new encryption specification for `ARC4`
-    pub fn arc4(key_name: u64, iv: [u8; 4]) -> Self {
-        Self {
-            key_name,
-            iv,
-            encryption_type: 0x41, // 'A' for ARC4
-        }
-    }
-
-    /// Check if this is `Salsa20` encryption
-    pub fn is_salsa20(&self) -> bool {
-        self.encryption_type == 0x53
-    }
-
-    /// Check if this is `ARC4` encryption
-    pub fn is_arc4(&self) -> bool {
-        self.encryption_type == 0x41
-    }
-}
-
-/// Encrypt chunk data with BLTE encryption format
-///
-/// Format: `[key_name_size:1] [key_name:8] [iv_size:1] [iv:4] [type:1] [encrypted_data...]`
-///
-/// Note: The caller must prepend the 0x45 mode byte
-pub fn encrypt_chunk_with_key(
-    data: &[u8],
-    spec: EncryptionSpec,
-    key: &[u8; 16],
-    block_index: usize,
-) -> BlteResult<Vec<u8>> {
-    // Encrypt the data based on encryption type
-    let encrypted_data = match spec.encryption_type {
-        0x53 => {
-            // Salsa20 encryption
-            encrypt_salsa20(data, key, &spec.iv, block_index).map_err(|e| {
-                BlteError::CompressionError(format!("Salsa20 encryption failed: {e}"))
-            })?
-        }
-        0x41 => {
-            // ARC4 encryption
-            let mut cipher = cascette_crypto::Arc4Cipher::new(key.as_slice()).map_err(|e| {
-                BlteError::CompressionError(format!("ARC4 initialization failed: {e}"))
-            })?;
-
-            cipher.encrypt(data)
-        }
-        _ => {
-            return Err(BlteError::CompressionError(format!(
-                "Unknown encryption type: 0x{:02X}",
-                spec.encryption_type
-            )));
-        }
-    };
-
-    // Build encrypted chunk header
-    let mut result = Vec::new();
-
-    // Key name size (always 8 for 64-bit keys)
-    result.push(8);
-
-    // Key name (64-bit little-endian)
-    result.extend_from_slice(&spec.key_name.to_le_bytes());
-
-    // IV size (always 4)
-    result.push(4);
-
-    // IV (4 bytes)
-    result.extend_from_slice(&spec.iv);
-
-    // Encryption type
-    result.push(spec.encryption_type);
-
-    // Encrypted data
-    result.extend_from_slice(&encrypted_data);
-
-    Ok(result)
-}
-
-/// Parse and decrypt encrypted chunk data
-///
-/// Expects data without the 0x45 mode byte
-pub fn decrypt_chunk_with_keys(
-    data: &[u8],
-    key_store: &dyn TactKeyProvider,
-    block_index: usize,
-) -> BlteResult<Vec<u8>> {
-    if data.len() < 17 {
-        return Err(BlteError::CompressionError(format!(
-            "Encrypted chunk too short: {} bytes (minimum 17)",
-            data.len()
-        )));
-    }
-
-    let mut offset = 0;
-
-    // Read key name size
-    let key_name_size = data[offset];
-    offset += 1;
-
-    if key_name_size != 8 {
-        return Err(BlteError::CompressionError(format!(
-            "Invalid key name size: {key_name_size} (expected 8)"
-        )));
-    }
-
-    if data.len() < offset + 8 {
-        return Err(BlteError::CompressionError(
-            "Encrypted chunk too short for key name".to_string(),
-        ));
-    }
-
-    // Read key name (64-bit little-endian)
-    let key_name = u64::from_le_bytes(
-        data[offset..offset + 8]
-            .try_into()
-            .map_err(|_| BlteError::CompressionError("Invalid key name".to_string()))?,
-    );
-    offset += 8;
-
-    // Look up key
-    let key = key_store
-        .get_key(key_name)
-        .map_err(|e| BlteError::CompressionError(format!("Key lookup failed: {e}")))?
-        .ok_or_else(|| {
-            BlteError::CompressionError(format!("Encryption key not found: 0x{key_name:016X}"))
-        })?;
-
-    if data.len() < offset + 1 {
-        return Err(BlteError::CompressionError(
-            "Encrypted chunk too short for IV size".to_string(),
-        ));
-    }
-
-    // Read IV size (must be 4 or 8, matching TACTSharp and CascLib)
-    let iv_size = data[offset];
-    offset += 1;
-
-    if iv_size != 4 && iv_size != 8 {
-        return Err(BlteError::InvalidIvSize { actual: iv_size });
-    }
-
-    let iv_len = iv_size as usize;
-    if data.len() < offset + iv_len {
-        return Err(BlteError::CompressionError(
-            "Encrypted chunk too short for IV".to_string(),
-        ));
-    }
-
-    // Read IV (4 or 8 bytes)
-    let iv = &data[offset..offset + iv_len];
-    offset += iv_len;
-
-    if data.len() < offset + 1 {
-        return Err(BlteError::CompressionError(
-            "Encrypted chunk too short for encryption type".to_string(),
-        ));
-    }
-
-    // Read encryption type
-    let encryption_type = data[offset];
-    offset += 1;
-
-    // Get encrypted data
-    let encrypted_data = &data[offset..];
-
-    // Decrypt based on encryption type
-    let decrypted_data = match encryption_type {
-        0x53 => {
-            // Salsa20 decryption (accepts 4 or 8 byte IV)
-            decrypt_salsa20(encrypted_data, &key, iv, block_index).map_err(|e| {
-                BlteError::CompressionError(format!("Salsa20 decryption failed: {e}"))
-            })?
-        }
-        0x41 => {
-            // ARC4 decryption
-            let mut cipher = cascette_crypto::Arc4Cipher::new(key.as_slice()).map_err(|e| {
-                BlteError::CompressionError(format!("ARC4 initialization failed: {e}"))
-            })?;
-
-            cipher.decrypt(encrypted_data)
-        }
-        _ => {
-            return Err(BlteError::CompressionError(format!(
-                "Unknown encryption type: 0x{encryption_type:02X}"
-            )));
-        }
-    };
-
-    // Check if decrypted data has a compression mode marker
-    if !decrypted_data.is_empty()
-        && let Some(inner_mode) = CompressionMode::from_byte(decrypted_data[0])
-    {
-        // Nested encryption (E inside E) is not valid
-        if inner_mode == CompressionMode::Encrypted {
-            return Err(BlteError::NestedEncryption);
-        }
-        // Decompress the decrypted data
-        return decompress_chunk(&decrypted_data[1..], inner_mode);
-    }
-
-    Ok(decrypted_data)
 }

@@ -19,7 +19,7 @@ pub const TVFS_FLAG_PATCH_SUPPORT: u32 = 0x04;
 /// Bit 0x02 was previously documented as "write support" but is used
 /// to indicate the encoding spec table is present. Use
 /// `TVFS_FLAG_ENCODING_SPEC` instead.
-#[deprecated(note = "use TVFS_FLAG_ENCODING_SPEC instead")]
+#[deprecated(since = "0.3.0", note = "use TVFS_FLAG_ENCODING_SPEC instead")]
 pub const TVFS_FLAG_WRITE_SUPPORT: u32 = TVFS_FLAG_ENCODING_SPEC;
 
 /// TVFS file header (38 bytes base, 46 bytes with encoding spec table)
@@ -153,7 +153,7 @@ impl TvfsHeader {
     /// This returns the same result as [`has_encoding_spec`](Self::has_encoding_spec).
     /// Prefer using `has_encoding_spec()` which better describes the flag's
     /// purpose in the file manifest context.
-    #[deprecated(note = "use has_encoding_spec() instead")]
+    #[deprecated(since = "0.3.0", note = "use has_encoding_spec() instead")]
     #[allow(deprecated)]
     pub fn has_write_support(&self) -> bool {
         (self.flags & TVFS_FLAG_WRITE_SUPPORT) != 0
