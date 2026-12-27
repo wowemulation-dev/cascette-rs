@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798365204880,
+  "lastUpdate": 1798367122856,
   "repoUrl": "https://github.com/wowemulation-dev/cascette-rs",
   "entries": {
     "Benchmark": [
@@ -1595,6 +1595,48 @@ window.BENCHMARK_DATA = {
             "name": "bpsv_generation/summary/all",
             "value": 287,
             "range": "± 1",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "committer": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "distinct": true,
+          "id": "da812408783735c37c69334af249c1e66f9095aa",
+          "message": "ci: fix profiling benchmark output and release install test\n\nThe Rust cache can restore an incomplete criterion tree; a missing\nbase/sample.json makes criterion print errors that corrupt the bencher\noutput the store step parses. Remove the criterion tree before\nbenchmarking; regression tracking lives in github-action-benchmark's\ndata branch, not in criterion's baseline.\n\nThe release install test assumed install.sh's per-binary naming\n(`<binary>-<version>` tags and assets), which release.yml does not\nproduce. Test the published release artifacts directly instead:\ndownload the combined archive per target and run --version on both\nbinaries.",
+          "timestamp": "2026-12-27T17:19:25+07:00",
+          "tree_id": "f8512dcf59ad427f7fc8c57545308675cfae11ff",
+          "url": "https://github.com/wowemulation-dev/cascette-rs/commit/da812408783735c37c69334af249c1e66f9095aa"
+        },
+        "date": 1798367121923,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "bpsv_generation/versions/wow",
+            "value": 957,
+            "range": "± 15",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/cdns/wow",
+            "value": 869,
+            "range": "± 38",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/summary/all",
+            "value": 165,
+            "range": "± 6",
             "unit": "ns/iter"
           }
         ]
