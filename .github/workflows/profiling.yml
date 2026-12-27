@@ -162,6 +162,13 @@ jobs:
       - name: Run benchmarks
         run: |
           set -o pipefail
+          # The Rust cache can restore an incomplete criterion tree; a
+          # missing base/sample.json makes criterion print errors that
+          # corrupt the bencher output the store step parses. Start from a
+          # clean criterion tree. Regression tracking lives in
+          # github-action-benchmark's data branch, not criterion's
+          # baseline.
+          rm -rf target/criterion
           cargo bench --bench throughput -- --output-format bencher | tee benchmark-results.txt
 
       - name: Store benchmark result
