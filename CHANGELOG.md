@@ -8,6 +8,26 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+### Fixed
+
+- clippy errors from lints newly enabled in Rust 1.101: missing `since`
+  versions on deprecated TVFS items, empty-collection reassignment in the
+  encoding builder, items placed after the test module in BLTE
+  compression, an `if` expression expressible as a logical `&&` in the
+  cache memory monitor, and an eager function call inside `unwrap_or` in
+  maintenance repair
+- rustdoc redundant explicit link in the size manifest module docs
+
+### Changed
+
+- `cascette-ribbit` and `cascette-agent` set `publish = false`; they are
+  distributed as GitHub release binaries instead of crates.io
+- tools: build lists resynced; `make_wow_prefix.sh` added; range server
+  fixes and the legacy Ribbit option ported from cascette-py;
+  `SYNC_BUILDS_PROMPT.md` removed
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

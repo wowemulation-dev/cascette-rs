@@ -10,6 +10,7 @@ description = "Ribbit server implementation supporting TCP v1/v2 and HTTP/HTTPS 
 readme = "README.md"
 keywords = ["casc", "ribbit", "tact", "ngdp", "server"]
 categories = ["network-programming", "game-development", "web-programming::http-server"]
+publish = false
 
 [lib]
 name = "cascette_ribbit"
