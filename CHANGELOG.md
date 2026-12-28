@@ -168,7 +168,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `generate_salsa20_iv()` via OS CSPRNG (`getrandom`)
 
 - cascette-crypto: `ChainedKeyProvider` — chain-of-responsibility lookup across
-  multiple `TactKeyProvider` backends, matching Agent.exe `KeyGetter::LookupKey`
+  multiple `TactKeyProvider` backends, matching Agent.exe key lookup behavior
 
 - cascette-ribbit: `watch` module — file watcher for hot-reload of
   `builds.json` without server restart
@@ -235,7 +235,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `evict_to_target(target_bytes)` evicts from tail until target freed
   - `scan_directory()` removes stale `.lru` files from old generations
   - `for_each_entry(callback)` walks linked list for size accounting
-  - `run_cycle()` and `shutdown()` matching Agent.exe `LRUManager::Run`
+  - `run_cycle()` and `shutdown()` matching Agent.exe LRU cycle behavior
   - DynamicContainer touches LRU on `read()` and `write()`
 
 - cascette-client-storage: Platform shared memory implementations

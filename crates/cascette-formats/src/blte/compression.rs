@@ -11,19 +11,16 @@ use std::io::Read;
 
 /// Default LZ4 block size (2^14 = 16 KiB) for the bnl block framing.
 ///
-/// RE (Battle.net-Setup binary, verified in Ghidra 2026-08-18): the bnl LZ4
-/// stream header carries an exponent k with 1 KiB <= 2^k <= 64 KiB; k = 14
-/// (16 KiB) matches the binary's own default bound estimate (n/255 + 16 + n
-/// computed for the 16 KiB ring buffers at DecoderZ +0x404b/+0x804b).
+/// The bnl LZ4 stream header carries an exponent k with 1 KiB <= 2^k <=
+/// 64 KiB; k = 14 (16 KiB) is the default block size.
 const LZ4_DEFAULT_BLOCK_SIZE: usize = 0x4000;
 
 /// LZ4 dictionary window: matches may reference the preceding 64 KiB of
-/// output (dual dictionaries at DecoderZ +0x1012c/+0x2012c).
+/// output.
 const LZ4_DICT_WINDOW: usize = 64 * 1024;
 
 /// Size of the bnl LZ4 stream header (format byte + two BE32 totals +
-/// block-size exponent). Pinned by the `m_inputSize == headerSize` assert
-/// at lz4decode.cpp:0x95 (DecoderZ::Decode 0x4e65b0).
+/// block-size exponent).
 const LZ4_HEADER_SIZE: usize = 10;
 
 /// Maximum allowed decompression size (1 GB)
@@ -46,8 +43,7 @@ pub fn compress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>>
             Ok(compressed)
         }
         CompressionMode::LZ4 => {
-            // LZ4 compression: bnl stream framing verified against the
-            // Battle.net-Setup binary (Ghidra, 2026-08-18).
+            // LZ4 compression: bnl stream framing.
             //
             // [10-byte header][back-to-back raw LZ4 blocks]:
             //   byte 0     format = 0x01
@@ -60,11 +56,6 @@ pub fn compress_chunk(data: &[u8], mode: CompressionMode) -> BlteResult<Vec<u8>>
             // framing invariant the streaming core relies on); each block
             // may reference the preceding 64 KiB of output. Empty input
             // produces the header alone (both totals zero).
-            //
-            // The prior format here (8-byte LE size prefix + single block,
-            // attributed to "real WoW BLTE data") matched no Blizzard
-            // binary: the Agent stubs BLTE '4' (error 5), and the Setup
-            // binary parses the 10-byte bnl header above.
             let block_size = LZ4_DEFAULT_BLOCK_SIZE;
             let mut blocks: Vec<u8> = Vec::new();
             let mut dict_tail: Vec<u8> = Vec::new();
@@ -260,12 +251,12 @@ fn decompress_frame(data: &[u8]) -> BlteResult<Vec<u8>> {
 
 /// Decompress a BLTE '4' payload using the bnl stream framing.
 ///
-/// RE (Battle.net-Setup binary, Ghidra 2026-08-18): the payload is a
-/// 10-byte header (format 0x01, BE32 compressed total, BE32 decompressed
-/// total, block-size exponent k with 1 KiB <= 2^k <= 64 KiB) followed by
-/// back-to-back raw LZ4 blocks. Non-final blocks decompress to exactly the
-/// block size; the last block ends with a literal-only sequence at input
-/// end. Matches may reference the preceding 64 KiB of output.
+/// The payload is a 10-byte header (format 0x01, BE32 compressed total,
+/// BE32 decompressed total, block-size exponent k with 1 KiB <= 2^k <=
+/// 64 KiB) followed by back-to-back raw LZ4 blocks. Non-final blocks
+/// decompress to exactly the block size; the last block ends with a
+/// literal-only sequence at input end. Matches may reference the preceding
+/// 64 KiB of output.
 fn decompress_lz4_bnl(data: &[u8]) -> BlteResult<Vec<u8>> {
     let lz4_err =
         |msg: &str| BlteError::CompressionError(format!("LZ4 decompression failed: {msg}"));
@@ -299,7 +290,7 @@ fn decompress_lz4_bnl(data: &[u8]) -> BlteResult<Vec<u8>> {
         )));
     }
     let block_size: usize = 1usize << exponent;
-    // RE (DecoderZ::Decode @ lz4decode.cpp:0x8e): 0x400 <= 2^k <= 0x10000.
+    // The format allows 1 KiB <= block size <= 64 KiB.
     if !(0x400..=0x10000).contains(&block_size) {
         return Err(lz4_err(&format!(
             "block size 0x{block_size:X} out of range (0x400..=0x10000)"
@@ -672,7 +663,7 @@ mod tests {
             compress_chunk(data, CompressionMode::LZ4).expect("Test operation should succeed");
 
         // 10-byte bnl header: format 0x01, BE32 compressed, BE32 decompressed,
-        // exponent k (block = 2^k). RE: DecoderZ::Decode 0x4e65b0.
+        // exponent k (block = 2^k).
         assert!(compressed.len() >= 10);
         assert_eq!(compressed[0], 0x01);
         let stored_compressed =
@@ -756,7 +747,7 @@ mod tests {
         assert!(result.is_err());
 
         // Block-size exponent out of range (k=9 -> 0x200 and
-        // k=17 -> 0x20000 are rejected. RE: lz4decode.cpp:0x8e)
+        // k=17 -> 0x20000 are rejected.)
         for bad_k in [9u8, 17] {
             let original = b"content";
             let mut payload =

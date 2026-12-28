@@ -21,3 +21,6 @@ perf.data*
 
 # generated files for build file lists
 /paths/
+
+# Local agent working prompts (private working material)
+/PROMPT.md
