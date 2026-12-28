@@ -30,7 +30,7 @@ caching, protocol clients, and a Ribbit server.
 ```text
 crates/
   cascette-crypto          # MD5, Jenkins96, Salsa20, ARC4, TACT key management
-  cascette-formats         # Binary format parsers/builders (14 formats) using binrw
+  cascette-formats         # Binary format parsers/builders using binrw
   cascette-cache           # Multi-layer caching (memory, disk, WASM)
   cascette-protocol        # Unified TACT/Ribbit/CDN client
   cascette-ribbit          # Ribbit server (HTTP/TCP) - binary crate
@@ -140,7 +140,11 @@ cargo deny check --all-features
 mise run lint
 ```
 
-**GitHub Actions workflows**: When committing changes to `.github/workflows/`, run `arbitre` and ensure it passes without warnings or errors. The tool is managed by mise (`arbitre` on the PATH, or `mise exec -- arbitre`). It lints the workflows in `.github/workflows/`, composite actions, and `.github/dependabot.yml`.
+**GitHub Actions workflows**: When committing changes to
+`.github/workflows/`, run `arbitre` and ensure it passes without warnings
+or errors. The tool is managed by mise (`arbitre` on the PATH, or
+`mise exec -- arbitre`). It lints the workflows in `.github/workflows/`,
+composite actions, and `.github/dependabot.yml`.
 
 ### Cargo Aliases (defined in .cargo/config.toml)
 
