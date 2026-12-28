@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798367122856,
+  "lastUpdate": 1798432478704,
   "repoUrl": "https://github.com/wowemulation-dev/cascette-rs",
   "entries": {
     "Benchmark": [
@@ -1637,6 +1637,48 @@ window.BENCHMARK_DATA = {
             "name": "bpsv_generation/summary/all",
             "value": 165,
             "range": "± 6",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "committer": {
+            "email": "danielsreichenbach@tuta.com",
+            "name": "Daniel S. Reichenbach",
+            "username": "danielsreichenbach"
+          },
+          "distinct": true,
+          "id": "ed607b54067a4009755ba9406b8ee07b616d5625",
+          "message": "docs(agents): drop stale format count from workspace overview\n\nThe \"(14 formats)\" count is stale; the crate exposes 15 format modules\nand the format count depends on how sub-formats are counted. Drop the\ncount and wrap the over-long arbitre line flagged by mado MD013.",
+          "timestamp": "2026-12-28T11:32:21+07:00",
+          "tree_id": "0d3065de8cf6cd91050d73c7a3ad064928aa542d",
+          "url": "https://github.com/wowemulation-dev/cascette-rs/commit/ed607b54067a4009755ba9406b8ee07b616d5625"
+        },
+        "date": 1798432477272,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "bpsv_generation/versions/wow",
+            "value": 1557,
+            "range": "± 29",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/cdns/wow",
+            "value": 1425,
+            "range": "± 13",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "bpsv_generation/summary/all",
+            "value": 287,
+            "range": "± 2",
             "unit": "ns/iter"
           }
         ]
