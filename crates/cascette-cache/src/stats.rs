@@ -10,14 +10,14 @@
 use std::time::Duration;
 
 // Platform-specific imports
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::{
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// Get current time in milliseconds since Unix epoch (native)
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 fn current_time_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -26,7 +26,7 @@ fn current_time_ms() -> u64 {
 }
 
 /// Get current time in milliseconds since Unix epoch (WASM)
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 fn current_time_ms() -> u64 {
     js_sys::Date::now() as u64
 }
@@ -34,17 +34,17 @@ fn current_time_ms() -> u64 {
 // Use cache-aligned atomics to reduce false sharing
 // Cache-aligned atomic types for native platforms only
 // Used by AtomicCacheMetrics to reduce false sharing between threads
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[repr(align(64))] // Cache line alignment
 #[derive(Debug)]
 struct CacheAlignedAtomicU64(AtomicU64);
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[repr(align(64))] // Cache line alignment
 #[derive(Debug)]
 struct CacheAlignedAtomicUsize(AtomicUsize);
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 impl CacheAlignedAtomicU64 {
     fn new(value: u64) -> Self {
         Self(AtomicU64::new(value))
@@ -78,7 +78,7 @@ impl CacheAlignedAtomicU64 {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 impl CacheAlignedAtomicUsize {
     fn new(value: usize) -> Self {
         Self(AtomicUsize::new(value))
@@ -260,7 +260,7 @@ impl Default for CacheStats {
 ///
 /// Note: This type is only available on native platforms due to its use of
 /// `std::time::Instant` for high-precision timing.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[derive(Debug)]
 pub struct AtomicCacheMetrics {
     // Group frequently updated counters together in separate cache lines
@@ -290,7 +290,7 @@ pub struct AtomicCacheMetrics {
     created_at_ms: u64,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 impl AtomicCacheMetrics {
     pub fn new() -> Self {
         Self {

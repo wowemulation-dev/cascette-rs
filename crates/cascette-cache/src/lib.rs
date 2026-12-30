@@ -263,13 +263,13 @@ pub mod traits;
 // ============================================================================
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cdn;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod disk_cache;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod integration;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod memory;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod memory_cache;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod multi_layer;
@@ -287,7 +287,7 @@ pub mod zerocopy;
 // ============================================================================
 #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
 pub mod indexed_db_cache;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
 pub mod local_storage_cache;
 
 // ============================================================================
@@ -356,7 +356,7 @@ pub use cdn::{
 // ============================================================================
 #[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
 pub use indexed_db_cache::{IndexedDbCache, IndexedDbCacheConfig};
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", any(target_os = "unknown", target_os = "none")))]
 pub use local_storage_cache::{LocalStorageCache, LocalStorageCacheConfig};
 
 // ============================================================================
