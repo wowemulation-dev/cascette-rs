@@ -9,7 +9,7 @@
 //!
 //! - Magic: `DS` (0x44, 0x53)
 //! - Version: 1 (only known version)
-//! - Header: 15 bytes (see [`SizeHeader`][crate::size::SizeHeader])
+//! - Header: 15 bytes (see [`crate::size::SizeHeader`])
 //! - Tags: same structure as install/download manifest tags
 //! - Entries: `ekey[ekey_size] + esize[4 BE u32]` per file
 //!

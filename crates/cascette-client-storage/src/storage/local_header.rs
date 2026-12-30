@@ -24,7 +24,6 @@ pub const LOCAL_HEADER_SIZE: usize = 0x1E; // 30 bytes
 const CHECKSUM_A_SEED: u32 = 0x3D6B_E971;
 
 /// Lookup table for checksum_b phase 2 XOR mask.
-/// Extracted from WoW.exe 1.13.2.31650 at address 0x14217D690.
 /// 16 entries indexed by `(global_offset + 0x1E) & 0xF`.
 const CHECKSUM_B_LUT: [u32; 16] = [
     0x0493_96B8,
@@ -64,9 +63,9 @@ pub struct LocalHeader {
 impl LocalHeader {
     /// Create a new local header for BLTE data.
     ///
-    /// - The full 16-byte encoding key is reversed and stored, matching
-    ///   Agent.exe's `BuildLocalFileHeader` writes (verified byte-identical
-    ///   against a client-written entry: key field = full key reversed).
+    /// - The full 16-byte encoding key is reversed and stored (verified
+    ///   byte-identical against a client-written entry: key field = full
+    ///   key reversed).
     /// - `encoded_size` = total entry size including this 30-byte header
     ///   (i.e., `LOCAL_HEADER_SIZE + blte_payload_size`). Matches what the
     ///   Blizzard agent stores in both the local header and the IDX entry.
@@ -121,8 +120,7 @@ impl LocalHeader {
 
     /// Compute checksum_b for the local file header.
     ///
-    /// Two-phase algorithm matching the binary at `BuildLocalFileHeader`
-    /// (0x140cccdc0):
+    /// Two-phase algorithm:
     ///
     /// 1. XOR-accumulate bytes 0..26 into a 4-byte register, rotating
     ///    by `(global_offset + i) & 3`.

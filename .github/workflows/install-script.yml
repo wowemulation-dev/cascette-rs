@@ -75,16 +75,37 @@ jobs:
       - name: Test actual installation (release)
         if: github.event_name == 'release'
         env:
-          BINARY_DEFAULT: ${{ vars.BINARY_DEFAULT }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         shell: bash
         run: |
-          chmod +x install.sh
+          set -euo pipefail
 
-          ./install.sh --tag "${RELEASE_TAG}"
+          # release.yml ships one combined archive per target triple with
+          # both binaries inside. install.sh targets per-binary releases
+          # with `<binary>-<version>` tags, so the release artifacts are
+          # exercised directly here.
+          case "${{ matrix.os }}" in
+            ubuntu-latest)  target="x86_64-unknown-linux-gnu"; ext="tar.gz" ;;
+            macos-latest)   target="aarch64-apple-darwin";     ext="tar.gz" ;;
+            windows-latest) target="x86_64-pc-windows-msvc";   ext="zip" ;;
+            *) echo "Unknown OS: ${{ matrix.os }}" >&2; exit 1 ;;
+          esac
 
-          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
-            "$HOME/.local/bin/${BINARY_DEFAULT}.exe" --version
+          archive="cascette-${RELEASE_TAG}-${target}.${ext}"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${archive}"
+          curl -fsSL "$url" -o "$archive"
+
+          mkdir extracted
+          if [[ "$ext" == "zip" ]]; then
+            unzip -q "$archive" -d extracted
           else
-            "$HOME/.local/bin/${BINARY_DEFAULT}" --version
+            tar -xzf "$archive" -C extracted
           fi
+
+          for binary in cascette-ribbit cascette-agent; do
+            name="$binary"
+            if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+              name="$binary.exe"
+            fi
+            "./extracted/$name" --version
+          done

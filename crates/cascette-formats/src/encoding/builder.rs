@@ -164,12 +164,12 @@ impl EncodingBuilder {
             if current_page_size + entry_size > page_size && !current_page_entries.is_empty() {
                 // Finalize current page
                 let page_data = self.serialize_ckey_page(&current_page_entries, page_size)?;
+                let entries = std::mem::take(&mut current_page_entries);
                 pages.push(Page {
-                    entries: current_page_entries,
+                    entries,
                     original_data: page_data,
                 });
 
-                current_page_entries = Vec::new();
                 current_page_size = 0;
             }
 
@@ -227,12 +227,12 @@ impl EncodingBuilder {
             if current_page_size + entry_size > page_size && !current_page_entries.is_empty() {
                 // Finalize current page
                 let page_data = self.serialize_ekey_page(&current_page_entries, page_size)?;
+                let entries = std::mem::take(&mut current_page_entries);
                 pages.push(Page {
-                    entries: current_page_entries,
+                    entries,
                     original_data: page_data,
                 });
 
-                current_page_entries = Vec::new();
                 current_page_size = 0;
             }
 

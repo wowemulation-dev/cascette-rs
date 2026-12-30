@@ -135,5 +135,4 @@ be dual licensed as above, without any additional terms or conditions.
 ---
 
 **Note**: This project is not affiliated with Blizzard Entertainment. It is
-an independent implementation based on reverse engineering by the World of
-Warcraft emulation community.
+an independent implementation by the World of Warcraft emulation community.

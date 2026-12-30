@@ -110,7 +110,7 @@ impl<'a, S: CdnSource> LooseFileRepairEngine<'a, S> {
             .installation
             .path()
             .parent()
-            .unwrap_or(self.installation.path());
+            .unwrap_or_else(|| self.installation.path());
         let base = install_root.join(subfolder);
         let entry_count = self.manifests.install.entries.len();
 
